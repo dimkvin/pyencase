@@ -7,10 +7,11 @@ import platform
 import shutil
 from pathlib import Path
 
+import yaml
+
 from .get_and_build import (
     CompletedProcess,
-    __author__,
-    get_git_callbacks,
+    get_git_callbacks,  # noqa: F401
     pip_install_requiments,  # noqa: F401
     print_doc_and_result,
     run,
@@ -20,7 +21,23 @@ from .get_and_build import (
     shell,
 )
 
-author_info = __author__
+
+def get_proj() -> dict:
+    "хаваем параметры из params.yaml"
+
+    with open(
+        str(Path(__file__).absolute().parent / "params.yaml"),
+        "r",
+        encoding="utf-8",
+    ) as file:
+        proj = yaml.safe_load(file)
+
+    return proj
+
+
+proj = get_proj()
+
+__author__ = proj["__author__"]
 
 
 @print_doc_and_result
@@ -29,37 +46,23 @@ def cd_up_get__autor__() -> str:
     import os
     from pathlib import Path
 
-    if Path().absolute().name != "MOSControl":
+    if Path().absolute().name != proj["homename"]:
         os.chdir("..")
 
     global __author__
     return __author__
 
 
-def run_in_myvenv():
-    """НЕРЕАЛИЗОВАННАЯ ФУНКЦИЯ
-    запуск скрипта в моём окружении"""
-    pass
-
-
-@print_doc_and_result
-def func_author_info(func):
-
-    def decorator():
-        func._author = "Дмитрий (@DimeLight) | <dimkvin@ya.ru>"
-        return func
-
-    return decorator
-
-
-def print_author_info(author_info=author_info):
-    "Напечатать всё мои контактики"
+def print_author_info(
+    author_info: str = __author__, author_src: str = proj["author_src"]
+):
+    "Напечатать всё контактики"
 
     shell.print(author_info, shell.palette.BIWhite, shell.fillers.caption)
     from qrcode import QRCode
 
     qr_author_contact = QRCode()
-    qr_author_contact.add_data("https://t.me/DimeLight")
+    qr_author_contact.add_data(author_src)
     qr_author_contact.print_ascii()
 
 
@@ -1069,7 +1072,8 @@ def parsing_ui_recursive(relative_path_app_root: Path, relative_full_name_rc_py:
     меняет в папке и подпапках app_dir
     во всех ui_файлах.py
     строку import resources_rc
-    на import rec_dir.resources_rc"""
+    на import rec_dir.resources_rc
+    неиспользуеся"""
 
     search_term = "import resources_rc"
     switch_term = (
@@ -1172,7 +1176,7 @@ def convert_ui():
     на конвертированные и исходные фалйы ui и ресурсов"""
 
     p = Path()
-    relative_path_app_root = p / "moscontrol"
+    relative_path_app_root = p / proj["homename"]
     "Где приложение"
     relative_full_name_qrc = p / "ui" / "resources.qrc"
     "Где ресурсы"
@@ -1181,58 +1185,9 @@ def convert_ui():
 
     pyside6_rcc(relative_full_name_qrc, relative_full_name_rc_py)
 
-    delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
+    # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
-    file_dict = {
-        p / "ui" / "MOSControl.ui": p / "moscontrol" / "ui_moscontrol.py",
-        p
-        / "ui"
-        / "CheckButtons.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkbuttons"
-        / "ui_checkbuttons.py",
-        p
-        / "ui"
-        / "CheckCOM.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkcom"
-        / "ui_checkcom.py",
-        p
-        / "ui"
-        / "COMViev.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkcom"
-        / "ui_comviev.py",
-        p
-        / "ui"
-        / "LogsBox.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkcom"
-        / "ui_logsbox.py",
-        p
-        / "ui"
-        / "InetViev.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkinet"
-        / "ui_inetviev.py",
-        p
-        / "ui"
-        / "CheckInet.ui": p
-        / "moscontrol"
-        / "modules"
-        / "checkinet"
-        / "ui_checkinet.py",
-    }
-    # фу как непонятно и некрасиво Ruff пути отформатировал, это словарь должен быть если что)))
-    # должно быть так:
-    # p / "ui" / "MOSControl.ui": p / "moscontrol" / "ui_moscontrol.py"
-    # с каждым
-    # где файл.ui : куда ui_файл.py
+    file_dict = proj["convert_ui"]
 
     shell.print(
         f"Настроено {len(file_dict)} файлов, считаем:... ", shell.palette.On_IWhite
@@ -1245,7 +1200,7 @@ def convert_ui():
         shell.print(f"Numero di un fascicolo |{files_num:2}|\ ", shell.palette.BIWhite)
         # пишем номер файла
 
-        convert_ui_to(ui, ui_py, relative_full_name_rc_py)
+        convert_ui_to(f"ui/{ui}", ui_py, relative_full_name_rc_py)
         # конвертируем ui, меняем проклятую строку
 
         files_num += 1
@@ -1281,3 +1236,5 @@ def my_flash_upload():
 
 
 ############ ======================== FLASHUPLD END ======================== ############
+
+# convert_ui()

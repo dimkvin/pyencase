@@ -1,6 +1,9 @@
+# DimeLight <dimkvin@ya.ru>
+# Пример параметрического файла params.yaml для настройки окружения
+# Следует создать params.yaml в этой же папке по образцу
 __author__: 'Дмитрий (@DimeLight)\nmail: <dimkvin@ya.ru>\ntelegram: @DimeLight'
 author_src: 'https://t.me/DimeLight'
-home_name: TableMaster
+homename: TableMaster
 convert_ui:
   MOSControl.ui: "moscontrol/ui_moscontrol.py"
   CheckButtons.ui: "moscontrol/modules/checkbuttons/ui_checkbuttons.py"

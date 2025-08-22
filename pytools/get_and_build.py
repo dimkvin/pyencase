@@ -182,7 +182,7 @@ def run_bash(
         Fasle (default) - вывод в терминал
     """
 
-    if platform.system().lower() == 'linux':
+    if platform.system().lower() == "linux":
         cmd_name = "/bin/bash"
     else:
         cmd_name = None
@@ -211,8 +211,8 @@ def run_in_venv(
         True - захватывать вывод в CompletedProcess,
         Fasle (default) - вывод в терминал
     """
-    
-    if platform.system().lower() == 'linux':
+
+    if platform.system().lower() == "linux":
         source_name = f'source {str(Path(venv_dir).absolute() / "bin" / "activate")}'
     else:
         source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
@@ -251,18 +251,20 @@ def test_mod_exist(module_name: str, venv_dir: Path = None) -> bool:
     imprt_code = f'"import {module_name};print(True)"'
 
     if venv_dir is None:
-        is_exist = run_bash(f'python -c {imprt_code}',True)
+        is_exist = run_bash(f"python -c {imprt_code}", True)
     else:
         is_exist = run_code_in_venv(imprt_code, venv_dir, True)
-    
+
     if is_exist.stderr is not None:
-        shell.print(is_exist.stderr,shell.palette.BIRed,shell.fillers.warning)
-        
+        shell.print(is_exist.stderr, shell.palette.BIRed, shell.fillers.warning)
+
     return is_exist.stdout.strip() == "True"
 
 
 @print_doc_and_result
-def sys_install_python3_mod(pkg_manager: str, mod_name: str, venv_dir: Path = None) -> bool:
+def sys_install_python3_mod(
+    pkg_manager: str, mod_name: str, venv_dir: Path = None
+) -> bool:
     "Установка модуля python3 через системный пакетный менеджер, venv_dir для проверки"
 
     run_bash(
@@ -282,17 +284,17 @@ def pip_install_mod(
 
     cmd = f"pip install --no-cache-dir -U {mod_name}"
 
-    #print(shell.palette.BBlack)
+    # print(shell.palette.BBlack)
 
     if venv_dir is None:
 
         run_bash(cmd)
-        
+
     else:
-        
+
         run_in_venv(cmd, venv_dir)
 
-    #print(shell.palette.NC)
+    # print(shell.palette.NC)
 
     return test_mod_exist(mod_name, venv_dir)
 
