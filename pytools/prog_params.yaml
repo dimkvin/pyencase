@@ -1,0 +1,11 @@
+__author__: 'Дмитрий (@DimeLight)\nmail: <dimkvin@ya.ru>\ntelegram: @DimeLight'
+author_src: 'https://t.me/DimeLight'
+home_name: TableMaster
+convert_ui:
+  MOSControl.ui: "moscontrol/ui_moscontrol.py"
+  CheckButtons.ui: "moscontrol/modules/checkbuttons/ui_checkbuttons.py"
+  CheckCOM.ui: "moscontrol/modules/checkcom/ui_checkcom.py"
+  COMViev.ui: "moscontrol/modules/checkcom/ui_comviev.py"
+  LogsBox.ui: "moscontrol/modules/checkcom/ui_logsbox.py"
+  InetViev.ui: "moscontrol/modules/checkinet/ui_inetviev.py"
+  CheckInet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
