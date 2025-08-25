@@ -1176,11 +1176,11 @@ def convert_ui():
     на конвертированные и исходные фалйы ui и ресурсов"""
 
     p = Path()
-    relative_path_app_root = p / proj["homename"]
+    relative_path_app_root = p / proj["modname"]
     "Где приложение"
     relative_full_name_qrc = p / "ui" / "resources.qrc"
     "Где ресурсы"
-    relative_full_name_rc_py = relative_path_app_root / "shared" / "resources_rc.py"
+    relative_full_name_rc_py = relative_path_app_root / "resources_rc.py"
     "Куда ресурсы"
 
     pyside6_rcc(relative_full_name_qrc, relative_full_name_rc_py)
