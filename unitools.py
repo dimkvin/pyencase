@@ -1,32 +1,24 @@
-""" Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
+#!/bin/python
+"""Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "0.3"
+__version__ = "0.4"
 
-import glob
+
+######################## ======================== инициализация инструментов ======================== ########################
+
+import os
 import platform
-import shutil
+from datetime import datetime
 from pathlib import Path
-
-import yaml
-
-from .get_and_build import (
-    CompletedProcess,
-    get_git_callbacks,  # noqa: F401
-    pip_install_requiments,  # noqa: F401
-    print_doc_and_result,
-    run,
-    run_bash,  # noqa: F401
-    run_code_in_venv,
-    run_in_venv,  # noqa: F401
-    shell,
-)
+from subprocess import CompletedProcess, run
 
 
-def get_proj() -> dict:
-    "хаваем параметры из params.yaml"
+def get_toolpar() -> dict:
+    "хаваем параметры из .pytools_params.yaml"
+    import yaml
 
     with open(
-        str(Path(__file__).absolute().parent / "params.yaml"),
+        str(Path() / ".pytools_params.yaml"),
         "r",
         encoding="utf-8",
     ) as file:
@@ -35,26 +27,473 @@ def get_proj() -> dict:
     return proj
 
 
-proj = get_proj()
+toolpars = get_toolpar()
+"Прочитанный yaml с параметрами проекта"
 
-__author__ = proj["__author__"]
+__author__ = toolpars["__author__"]
+
+
+class shell:
+    "строковые терминальные юниты"
+
+    class palette:
+        "палитра цветов терминала"
+
+        # Regular Colors
+        Black = "\033[0;30m"  # Black
+        Red = "\033[0;31m"  # Red
+        Green = "\033[0;32m"  # Green
+        Yellow = "\033[0;33m"  # Yellow
+        Blue = "\033[0;34m"  # Blue
+        Purple = "\033[0;35m"  # Purple
+        Cyan = "\033[0;36m"  # Cyan
+        White = "\033[0;37m"  # White
+        # Bold
+        BBlack = "\033[1;30m"  # Black
+        BRed = "\033[1;31m"  # Red
+        BGreen = "\033[1;32m"  # Green
+        BYellow = "\033[1;33m"  # Yellow
+        BBlue = "\033[1;34m"  # Blue
+        BPurple = "\033[1;35m"  # Purple
+        BCyan = "\033[1;36m"  # Cyan
+        BWhite = "\033[1;37m"  # White
+        # Underline
+        UBlack = "\033[4;30m"  # Black
+        URed = "\033[4;31m"  # Red
+        UGreen = "\033[4;32m"  # Green
+        UYellow = "\033[4;33m"  # Yellow
+        UBlue = "\033[4;34m"  # Blue
+        UPurple = "\033[4;35m"  # Purple
+        UCyan = "\033[4;36m"  # Cyan
+        UWhite = "\033[4;37m"  # White
+        # Background
+        On_Black = "\033[40m"  # Black
+        On_Red = "\033[41m"  # Red
+        On_Green = "\033[42m"  # Green
+        On_Yellow = "\033[43m"  # Yellow
+        On_Blue = "\033[44m"  # Blue
+        On_Purple = "\033[45m"  # Purple
+        On_Cyan = "\033[46m"  # Cyan
+        On_White = "\033[47m"  # White
+        # High Intensity
+        IBlack = "\033[0;90m"  # Black
+        IRed = "\033[0;91m"  # Red
+        IGreen = "\033[0;92m"  # Green
+        IYellow = "\033[0;93m"  # Yellow
+        IBlue = "\033[0;94m"  # Blue
+        IPurple = "\033[0;95m"  # Purple
+        ICyan = "\033[0;96m"  # Cyan
+        IWhite = "\033[0;97m"  # White
+        # Bold High Intensity
+        BIBlack = "\033[1;90m"  # Black
+        BIRed = "\033[1;91m"  # Red
+        BIGreen = "\033[1;92m"  # Green
+        BIYellow = "\033[1;93m"  # Yellow
+        BIBlue = "\033[1;94m"  # Blue
+        BIPurple = "\033[1;95m"  # Purple
+        BICyan = "\033[1;96m"  # Cyan
+        BIWhite = "\033[1;97m"  # White
+        # High Intensity backgrounds
+        On_IBlack = "\033[0;100m"  # Black
+        On_IRed = "\033[0;101m"  # Red
+        On_IGreen = "\033[0;102m"  # Green
+        On_IYellow = "\033[0;103m"  # Yellow
+        On_IBlue = "\033[0;104m"  # Blue
+        On_IPurple = "\033[0;105m"  # Purple
+        On_ICyan = "\033[0;106m"  # Cyan
+        On_IWhite = "\033[0;107m"  # White
+        NC = "\033[0m"  # No Color
+
+    class fillers:
+        "заполнители для терминала"
+
+        caption = "\t======\t"
+        warning = "\t!!!!!!\t"
+
+    def print(text: str, color: str, fillers: str = ""):
+        "Красивая печать в коммандной строке"
+        for sto4ka in str(text).splitlines():
+            print(
+                f"{color}{datetime.now()}|{fillers}{sto4ka}{color}{fillers}{shell.palette.NC}"
+            )
+
+
+def print_doc_and_result(func):
+    """Декоратор, печатающий __doc__ и bool результат"""
+
+    _print_doc_and_result_tabs = 0
+
+    def print_doc_and_result_wrapper(*args, **kwargs):
+
+        nonlocal _print_doc_and_result_tabs
+
+        if func.__doc__ is not None:
+            # если есть доки
+
+            _print_doc_and_result_tabs += 1
+
+            shell.print(
+                "\t" * _print_doc_and_result_tabs
+                + func.__doc__.splitlines()[0]
+                + f" {shell.palette.IPurple}{[str(a) for a in args]}{shell.palette.IBlue}",
+                shell.palette.IBlue,
+            )
+            # Печатаем docstring
+
+        result = func(*args, **kwargs)
+
+        match result:
+            # Печатаем result
+
+            case bool():
+                shell.print(
+                    "\t" * _print_doc_and_result_tabs + f"Результат: {result}",
+                    shell.palette.IBlue,
+                )
+
+            case CompletedProcess() if result.stdout is not None:
+
+                command = (
+                    result.args
+                    if type(result.args) is str
+                    else str.join("", [str(i) for i in result.args])
+                )
+                ret_code_color = (
+                    shell.palette.BIGreen
+                    if result.returncode < 1
+                    else None if result.returncode > 1 else shell.palette.BIRed
+                )
+                comm_colr = shell.palette.BIPurple
+                txt_colr = shell.palette.IBlue
+
+                shell.print(
+                    "\t" * _print_doc_and_result_tabs
+                    + f"Результат (код) {comm_colr}{command}{txt_colr} : {ret_code_color}{result.returncode}",
+                    txt_colr,
+                )
+
+        _print_doc_and_result_tabs -= 1
+
+        return result
+
+    return print_doc_and_result_wrapper
+
+
+@print_doc_and_result
+def search_folder(folder_name, search_folder_name: Path):
+    "Рекурсивный поиск папки..."
+
+    for root, dirs, files in os.walk(search_folder_name):
+        if folder_name in dirs:
+            return Path(root + "/" + folder_name)
+
+    return None
 
 
 @print_doc_and_result
 def cd_up_get__autor__() -> str:
 
-    import os
-    from pathlib import Path
-
-    if Path().absolute().name != proj["homename"]:
+    if Path().absolute().name != toolpars["homename"]:
         os.chdir("..")
 
     global __author__
     return __author__
 
 
+@print_doc_and_result
+def run_bash(
+    command: str | list[str], capture: bool = False
+) -> None | CompletedProcess:
+    """Запуск команды в терминале
+    Аргументы:
+    command: строка или список строк - bash-команда
+    capture:
+        True - захватывать вывод в CompletedProcess,
+        Fasle (default) - вывод в терминал
+    """
+
+    if platform.system().lower() == "linux":
+        cmd_name = "/bin/bash"
+    else:
+        cmd_name = None
+
+    if capture is False:
+        capture = None
+
+    return run(
+        command,
+        shell=True,
+        executable=cmd_name,
+        capture_output=capture,
+        text=capture,
+    )
+
+
+@print_doc_and_result
+def run_in_venv(
+    command: str, venv_dir: Path = Path(".venv"), capture: bool = False
+) -> None | CompletedProcess:
+    """Запуск bash-команды в окружении
+    Аргументы:
+    command: строка или список строк - bash-команда
+    venv_dir: путь к окружению
+    capture:
+        True - захватывать вывод в CompletedProcess,
+        Fasle (default) - вывод в терминал
+    """
+
+    if platform.system().lower() == "linux":
+        source_name = f'source {str(Path(venv_dir).absolute() / "bin" / "activate")}'
+    else:
+        source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
+
+    return run_bash(
+        f"{source_name} && {str(command)}",
+        capture,
+    )
+
+
+@print_doc_and_result
+def run_code_in_venv(
+    script_str: str, venv_dir: Path | str = Path(".venv"), capture: bool = False
+) -> None | CompletedProcess:
+    """Запуск строкового python-скрипта в окружении
+    Аргументы:
+    script_str: строка - python-код
+    venv_dir: путь к окружению
+    capture:
+        True - захватывать вывод в CompletedProcess,
+        Fasle (default) - вывод в терминал
+    """
+
+    return run_in_venv(
+        f"python -c {script_str}",
+        venv_dir,
+        capture,
+    )
+
+
+@print_doc_and_result
+def test_mod_exist(module_name: str, venv_dir: Path = None) -> bool:
+    "Проверка наличия модуля..."
+
+    imprt_code = f'"import {module_name};print(True)"'
+
+    if venv_dir is None:
+        is_exist = run_bash(f"python -c {imprt_code}", True)
+    else:
+        is_exist = run_code_in_venv(imprt_code, venv_dir, True)
+
+    if is_exist.stderr is not None:
+        shell.print(is_exist.stderr, shell.palette.BIRed, shell.fillers.warning)
+
+    return is_exist.stdout.strip() == "True"
+
+
+@print_doc_and_result
+def sys_install_python3_mod(
+    pkg_manager: str, mod_name: str, venv_dir: Path = None
+) -> bool:
+    "Установка модуля python3 через системный пакетный менеджер, venv_dir для проверки"
+
+    run_bash(
+        f"sudo {pkg_manager} update && sudo {pkg_manager} install -y python3-{mod_name}"
+    )
+    # обновляем список пакетов и пускаем установку
+
+    return test_mod_exist(mod_name, venv_dir)
+
+
+@print_doc_and_result
+def pip_install_mod(
+    mod_name: str,
+    venv_dir: Path = None,
+) -> bool:
+    "Установка/обновление модуля python"
+
+    cmd = f"pip install --no-cache-dir -U {mod_name}"
+
+    # print(shell.palette.BBlack)
+
+    if venv_dir is None:
+
+        run_bash(cmd)
+
+    else:
+
+        run_in_venv(cmd, venv_dir)
+
+    # print(shell.palette.NC)
+
+    return test_mod_exist(mod_name, venv_dir)
+
+
+@print_doc_and_result
+def install_mod(mod_name: str, venv_dir: Path = None) -> bool:
+    "Устанавливается (пытается) модуль python3"
+
+    if test_mod_exist(mod_name, venv_dir):
+        # модуль есть
+
+        shell.print(
+            f"Модуль {mod_name} обнаружен",
+            shell.palette.Yellow,
+            shell.fillers.caption,
+        )
+
+        return True
+
+    else:
+
+        shell.print(
+            f"Не получилось найти python модуль {mod_name}",
+            shell.palette.On_Red,
+            shell.fillers.warning,
+        )
+
+        if pip_install_mod(mod_name, venv_dir):
+            # ставим в venv
+
+            return True
+
+        match platform.system():
+            # импортируем mod
+
+            case "windows":
+                # тут ничё не сделать
+
+                shell.print(
+                    f"Можно попробовать установить python модуль {mod_name} ручками...",
+                    shell.palette.BIRed,
+                    shell.fillers.warning,
+                )
+
+                return False
+
+            case "linux":
+                # на линуксе можно установить
+
+                match platform.freedesktop_os_release()["ID"]:
+
+                    case "redos":
+
+                        if sys_install_python3_mod(
+                            "dnf",
+                            mod_name,
+                            venv_dir,
+                        ):
+                            # ставим в систему
+
+                            return True
+
+                        else:
+
+                            shell.print(
+                                f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo dnf install python3-{mod_name}""",
+                                shell.palette.BIRed,
+                                shell.fillers.warning,
+                            )
+
+                            return False
+
+                    case "debian" | "ubuntu":
+
+                        if sys_install_python3_mod("apt-get", mod_name, venv_dir):
+                            # ставим в систему
+
+                            return True
+
+                        else:
+
+                            shell.print(
+                                f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo apt install python3-{mod_name}""",
+                                shell.palette.BIRed,
+                                shell.fillers.warning,
+                            )
+
+                            return False
+
+
+@print_doc_and_result
+def create_venv(venv_folder: Path = Path(".venv")) -> int:
+    """Создание venv"""
+
+    if venv_folder.exists():
+
+        shell.print("venv уже существует", shell.palette.Yellow, shell.fillers.caption)
+
+        return True
+
+    else:
+
+        venv_folder.mkdir()
+        # создаём
+
+        if install_mod("venv"):
+
+            import venv
+
+            venv.create(venv_folder, with_pip=True, clear=True)
+
+            return True
+
+        else:
+
+            return False
+
+
+def get_git_callbacks():
+    "Получить гитовский callback"
+
+    import pygit2 as git
+
+    # credentials = git.UserPass(
+    #     "bb5cb805fbf9f294eec6b30b3ffdceb3400ee1d5", ""
+    # )  # Пароль не нужен, если используется токен
+    callbacks_with_no_tls = git.RemoteCallbacks()  # credentials=credentials)
+    callbacks_with_no_tls.certificate_check = lambda *_: True
+    # Отключаем SSL (небезопасно!)
+
+    return callbacks_with_no_tls
+
+
+@print_doc_and_result
+def pip_install_requiments(
+    path_to_requirements: Path = Path("requirements.txt"),
+    venv_dir: Path = Path(".venv"),
+):
+    "Установка/обновление всего из requirements.txt"
+
+    # print(shell.palette.BBlack)
+
+    run_in_venv(
+        f"pip install --no-cache-dir -Ur {str(path_to_requirements.absolute())}",
+        venv_dir,
+    )
+
+    # print(shell.palette.NC)
+
+
+@print_doc_and_result
+def rmdir_r(del_dir: Path):
+    "Удаление папки со всем содержимым"
+    # работоспособность под вопросом
+
+    for root, dirs, files in del_dir.walk(False):
+
+        for file in files:
+            (root / file).unlink(True)
+        for dir in dirs:
+            (root / dir).rmdir()
+
+    if del_dir.is_file():
+        del_dir.unlink(True)
+    elif del_dir.is_dir():
+        del_dir.rmdir()
+
+
 def print_author_info(
-    author_info: str = __author__, author_src: str = proj["author_src"]
+    author_info: str = __author__, author_src: str = toolpars["author_src"]
 ):
     "Напечатать всё контактики"
 
@@ -93,27 +532,26 @@ def pack_to_exe():
 
     icon_path = str(Path("./ui/resources/icon.ico").absolute())
     "Путь к иконке"
-    add_data = str(Path("./moscontrol").absolute()) + ":./moscontrol"
-    "Путь к приложению и соответсвубщее расположение внутри файла"
+    module = toolpars["modname"]
+    add_data = str(Path(module).absolute()) + f":./{module}"
+    "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
     "Папка вывода"
-    main_path = str(Path("./moscontrol/__main__.py").absolute())
+    main_path = str(Path(f"./{module}/__main__.py").absolute())
     "Что собираем"
 
     command = [
         "pyinstaller",
-        "--noconfirm",
-        "--onefile",
+        "-y",
+        "-F",
         "--windowed",
-        "--icon",
-        icon_path,
-        "--name",
-        "MOSControl",
+        f"--icon={icon_path}",
+        f"-n={toolpars["homename"]}",
         "--clean",
-        "--optimize",
-        "2",
+        "--optimize=2",
         f"--add-data={add_data}",
-        f"--distpath={dist_path}",  # Where to put the bundled app (default: ./dist)
+        f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
+        f"--collect-all=./{module}",
         main_path,
     ]
 
@@ -1038,7 +1476,7 @@ def upgrade_and_pack():
     # )
 
     pack_to_exe()
-    # unitools.auto_pack_to_exe(moscontrol_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
+    # auto_pack_to_exe(moscontrol_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
         "Готово, программа в папке MOSControl/output/",
@@ -1060,50 +1498,15 @@ def pyside6_rcc(relative_full_name_qrc: str, relative_full_name_rc_py: str):
     relative_full_name_rc_py - выходной .py файл
     """
 
-    command = ["pyside6-rcc", relative_full_name_qrc, "-o", relative_full_name_rc_py]
+    command = [
+        "pyside6-rcc",
+        relative_full_name_qrc,
+        "-o",
+        relative_full_name_rc_py,
+    ]
 
     if run_capture(command) == 0:
         shell.print(f"Файл ресурсов успешно обновлён в {relative_full_name_rc_py} !")
-
-
-@print_doc_and_result
-def parsing_ui_recursive(relative_path_app_root: Path, relative_full_name_rc_py: Path):
-    """Замена проклятой строки
-    меняет в папке и подпапках app_dir
-    во всех ui_файлах.py
-    строку import resources_rc
-    на import rec_dir.resources_rc
-    неиспользуеся"""
-
-    search_term = "import resources_rc"
-    switch_term = (
-        "import "
-        + str(relative_full_name_rc_py)[: (str(relative_full_name_rc_py).rindex("."))]
-    ).replace("/", ".")
-
-    for filename in glob.iglob(
-        str(relative_path_app_root) + "/**/ui_*.py", recursive=True
-    ):
-        # для каждого файла в relative_path_app_root (и в поддиректориях)
-
-        do_switch_term(filename, search_term, switch_term)
-
-
-@print_doc_and_result
-def delete_ui_recursive(relative_path_app_root: Path):
-    """Удаление в папке и подпапках app_dir всех ui_файлов.py"""
-
-    for filename in relative_path_app_root.glob("**/ui_*.py"):
-        # для каждого файла в relative_path_app_root (и в поддиректориях)
-
-        if platform.system() == "Windows":
-            command = ["del", str(filename.absolute())]
-        else:
-            command = ["rm", str(filename.absolute())]
-
-        run(command)  # удаляемс
-
-        shell.print(f"Попрощайтесь, удалён {filename}", shell.palette.On_Red)
 
 
 def do_switch_term(filename, search_term, switch_term):
@@ -1142,17 +1545,23 @@ def convert_ui_to(
     """Конвертация через pyside6-uic и изменение ссылки импорта на ресурсы
 
     Аргументы:
-      relative_full_name_ui: входной .ui файл
-      relative_full_name_ui_py: выходной ui_.py файл
-      relative_full_name_rc_py: файл ресурсов _rc.py
+    relative_full_name_ui: входной .ui файл
+    relative_full_name_ui_py: выходной ui_.py файл
+    relative_full_name_rc_py: файл ресурсов _rc.py
     """
 
-    command = ["pyside6-uic", relative_full_name_ui, "-o", relative_full_name_ui_py]
+    command = [
+        "pyside6-uic",
+        relative_full_name_ui,
+        "-o",
+        relative_full_name_ui_py,
+    ]
 
     run(command)
 
     shell.print(
-        f"Файл {relative_full_name_ui} успешно конвертирован!", shell.palette.IYellow
+        f"Файл {relative_full_name_ui} успешно конвертирован!",
+        shell.palette.IYellow,
     )
 
     search_term = "import resources_rc"
@@ -1176,7 +1585,7 @@ def convert_ui():
     на конвертированные и исходные фалйы ui и ресурсов"""
 
     p = Path()
-    relative_path_app_root = p / proj["modname"]
+    relative_path_app_root = p / toolpars["modname"]
     "Где приложение"
     relative_full_name_qrc = p / "ui" / "resources.qrc"
     "Где ресурсы"
@@ -1187,25 +1596,24 @@ def convert_ui():
 
     # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
-    file_dict = proj["convert_ui"]
+    file_dict = toolpars["convert_ui"]
 
     shell.print(
-        f"Настроено {len(file_dict)} файлов, считаем:... ", shell.palette.On_IWhite
+        f"Настроено {len(file_dict)} файлов, считаем:... ",
+        shell.palette.On_IWhite,
     )
     files_num = 0
 
     for ui, ui_py in file_dict.items():
         # перебираем настроенные файлы
 
-        shell.print(f"Numero di un fascicolo |{files_num:2}|\ ", shell.palette.BIWhite)
+        shell.print(f"Numero di un fascicolo |{files_num:2}| ", shell.palette.BIWhite)
         # пишем номер файла
 
         convert_ui_to(f"ui/{ui}", ui_py, relative_full_name_rc_py)
         # конвертируем ui, меняем проклятую строку
 
         files_num += 1
-
-    # parsing_ui_recursive(relative_path_app_root, relative_full_name_rc_py)
 
 
 def run_designer():
@@ -1226,6 +1634,8 @@ def run_designer():
 def flash_upload(src: Path, dest: Path):
     "скинуть на флешку"
 
+    import shutil
+
     shutil.copy(src.absolute(), (Path(dest / src.absolute().name)))
 
 
@@ -1237,4 +1647,207 @@ def my_flash_upload():
 
 ############ ======================== FLASHUPLD END ======================== ############
 
-# convert_ui()
+
+######################## ======================== инициализация инструментов END ======================== ########################
+
+
+def main():
+
+    # ======================== переменные (ENV так сказать) ========================
+
+    home_name = toolpars["homename"]
+
+    os.chdir(Path(__file__).absolute().parent.parent)
+    # сразу висим над "tools"
+
+    self_name = os.sys.argv[0]
+    tmp_dir_name = ".tmp"
+    venv_name = ".venv"
+
+    # ======================== старт ========================
+
+    if len(os.sys.argv) == 1:
+        # если не дали аргументы
+
+        shell.print(
+            f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору{__author__}""",
+            shell.palette.BIWhite,
+            shell.fillers.caption,
+        )
+
+        if home_dir := search_folder(home_name, Path().absolute().parent):
+            # ======================== скачано ========================
+
+            shell.print(
+                f"Папка проекта найдена: {home_dir}",
+                shell.palette.Yellow,
+                shell.fillers.caption,
+            )
+
+            os.chdir(home_dir)
+
+            venv_dir = Path(venv_name)
+            # запомнили куда venv
+            # ======================== Переместились в корень проекта ========================
+
+        else:
+            # ======================== не скачано ========================
+
+            shell.print(
+                "Корня проекта рядом нет :( , поэтому создам его в этой папке",
+                shell.palette.Green,
+                shell.fillers.caption,
+            )
+
+            # ======================== разбираем .venv ========================
+
+            # ищем .tmp
+            if tmp_dir := search_folder(tmp_dir_name, Path().absolute().parent) is None:
+                # не получили tmp
+                tmp_dir = Path(tmp_dir_name).absolute()
+                # путь tmp
+
+                tmp_dir.mkdir(0o777, True, True)
+                # делаем временную папочку
+
+            venv_dir = tmp_dir / venv_name
+            # запомнили куда tmp/venv
+
+        create_venv(venv_dir)
+        # создаём venv если нет
+
+        if home_dir is None:
+
+            run_in_venv(f"python {self_name} download", venv_dir)
+            # пуск download: загружаем проект, переходим в него
+
+        # ищем .tmp
+        if tmp_dir := search_folder(tmp_dir_name, Path().absolute().parent):
+            # получили tmp
+
+            venv_dir = venv_dir.replace(Path(venv_name))
+            # переместили .venv домой
+
+            tmp_dir.rmdir()
+            # удаляем временную папочку
+
+        pip_install_requiments(Path("tools/requirements.txt"))
+        # мои реки ! нужно как-то стабилизировать путь к tools
+        pip_install_requiments()
+        # проекта реки
+        # ======================== разобрались с существованием окружения ========================
+
+        # дальше 01
+        shell.print(
+            f"Запускается скрипт {shell.palette.BIPurple}{self_name.absolute()}",
+            shell.palette.BGreen,
+            shell.fillers.caption,
+        )
+
+        run_in_venv("python tools/01_*", venv_dir)
+        # пуск 01 ! нужно как-то стабилизировать путь к tools
+
+    else:
+        match os.sys.argv[1]:
+            # берём аргумент командной строки
+
+            case "download":
+
+                # ======================== загрузка проекта с гита ========================
+
+                if install_mod("pygit2", venv_dir):
+                    # установка модуля pygit2
+                    import pygit2 as git
+
+                    if repos := git.discover_repository(home_name) is None:
+                        # если гит не нашёл репоз
+
+                        Path(home_name).rmdir()
+                        # делитим папку
+
+                        shell.print(
+                            "Сейчас будет качаться, оно не зависло, просто долго качает...",
+                            shell.palette.IGreen,
+                            shell.fillers.caption,
+                        )
+
+                        git.clone_repository(
+                            "https://git.valcom.ru:3000/DimeLight/MOSControl.git",
+                            home_name,
+                            callbacks=get_git_callbacks(),
+                            depth=1,
+                        )
+
+                        shell.print(
+                            "Оно наконец-то скачалось",
+                            shell.palette.Yellow,
+                            shell.fillers.caption,
+                        )
+
+                        shell.print(
+                            "Корень проекта теперь есть :)",
+                            shell.palette.Yellow,
+                            shell.fillers.caption,
+                        )
+                        # корень проекта теперь есть :)
+
+                        os.chdir(home_name)
+                        # перешли в корень проекта
+
+                        # ======================== поставили всё ========================
+
+                    else:
+
+                        shell.print(
+                            "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
+                        )
+
+                        try:
+
+                            shell.print(
+                                "Сейчас будет качаться",
+                                shell.palette.Green,
+                                shell.fillers.caption,
+                            )
+                            repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+                            repos.merge(
+                                repos.lookup_reference(
+                                    "refs/remotes/origin/master"
+                                ).target,
+                                git.enums.MergeFavor.THEIRS,
+                            )
+                            # это git pull если что XD
+
+                        except Exception as e:
+
+                            shell.print(
+                                f"Что-то с репозиториями:\n{e}",
+                                shell.palette.BIRed,
+                                shell.fillers.warning,
+                            )
+
+                        else:
+
+                            shell.print(
+                                "Обоновили код",
+                                shell.palette.Cyan,
+                                shell.fillers.caption,
+                            )
+
+                        # ======================== разобрались с гитом ========================
+
+                else:
+                    # гит не поставился или проект не скачался
+
+                    shell.print(
+                        f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone https://git.valcom.ru:3000/DimeLight/MOSControl.git",
+                        shell.palette.BIRed,
+                        shell.fillers.warning,
+                    )
+
+                    return
+                    # ======================== смерть, you loose ========================
+
+
+if __name__ == "__main__":
+    main()

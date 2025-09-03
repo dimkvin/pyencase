@@ -3,12 +3,12 @@
 Вызов designer`а
 """
 
-from pytools import unitools
+from unitools import cd_up_get__autor__, run_proc_unitools
 
-__author__ = unitools.cd_up_get__autor__()
+__author__ = cd_up_get__autor__()
 
 if __name__ == "__main__":
 
-    unitools.run_proc_unitools("print_author_info")
+    run_proc_unitools("print_author_info")
 
-    unitools.run_proc_unitools("run_designer")
+    run_proc_unitools("run_designer")
