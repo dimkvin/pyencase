@@ -1,7 +1,7 @@
 #!/bin/python
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "0.4"
+__version__ = "0.5"
 
 
 ######################## ======================== инициализация инструментов ======================== ########################
@@ -14,11 +14,14 @@ from subprocess import CompletedProcess, run
 
 
 def get_toolpar() -> dict:
-    "хаваем параметры из .pytools_params.yaml"
+    "хаваем параметры из ./.pytools_params.yaml"
     import yaml
 
+    if not (file_yaml := Path(".pytools_params.yaml")).exists():
+        file_yaml = Path("../pytools_params.yaml")
+
     with open(
-        str(Path() / ".pytools_params.yaml"),
+        str(file_yaml),
         "r",
         encoding="utf-8",
     ) as file:
@@ -520,13 +523,13 @@ def run_capture(command: str | list[str]) -> CompletedProcess:
 def run_proc_unitools(proc_name: str):
     "Запуск процедуры из unitools в ../.venv"
 
-    run_code_in_venv(f'"from tools.pytools.unitools import {proc_name}; {proc_name}()"')
+    run_code_in_venv(f'"from tools.unitools import {proc_name}; {proc_name}()"')
 
 
 ############ ======================== COMPILE START ======================== ############
 
 
-def pack_to_exe():
+def pack_from_pyinstaller():
     """Упаковка в exe
     вызов настроенного pyinstaller`а"""
 
@@ -585,10 +588,10 @@ def nuitka_interpret_and_compile(path_to_py: Path, *args: [str]):
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
 
 
-def nuitka_debug():
+def pack_from_nuitka():
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
-    args_debug = [
+    args_onefile = [
         ## Options:
         # "--module",
         # Create an importable binary extension module
@@ -650,7 +653,7 @@ def nuitka_debug():
         # depending on file name or invocation name.
         ## Control the inclusion of modules and packages in result:
         #
-        # "--include-package=PACKAGE",
+        f"--include-package={toolpars['modname']}",
         # Include a whole package. Give as a Python namespace,
         # e.g. "some_package.sub_package" and Nuitka will then
         # find it and include it and all the modules found below
@@ -667,7 +670,7 @@ def nuitka_debug():
         # module it creates, and make it available for import by
         # the code. Default empty.
         #
-        "--include-plugin-directory=moscontrol",
+        # "--include-plugin-directory=moscontrol",
         # Include also the code found in that directory,
         # considering as if they are each given as a main file.
         # Overrides all other inclusion options. You ought to
@@ -736,12 +739,12 @@ def nuitka_debug():
         # child it killed in the hard way. Unit is ms, and
         # default 5000.
         #
-        "--onefile-no-compression",
+        # "--onefile-no-compression",
         # When creating the onefile, disable compression of the
         # payload. This is mostly for debug purposes, or to save
         # time. Default is off.
         #
-        # "--onefile-as-archive",
+        "--onefile-as-archive",
         # When creating the onefile, use an archive format, that
         # can be unpacked with "nuitka-onefile-unpack" rather
         # than a stream that only the onefile program itself
@@ -860,11 +863,11 @@ def nuitka_debug():
         # pattern. Default empty.
         ## Immediate execution after compilation:
         #
-        "--run",
+        # "--run",
         # Execute immediately the created binary (or import the
         # compiled module). Defaults to off.
         #
-        "--debugger",
+        # "--debugger",
         # Execute inside a debugger, e.g. "gdb" or "lldb" to
         # automatically get a stack trace. The debugger is
         # automatically chosen unless specified by name with the
@@ -962,7 +965,7 @@ def nuitka_debug():
         # Default empty.
         # Debug features:
         #
-        "--debug",
+        # "--debug",
         # Executing all self checks possible to find errors in
         # Nuitka, do not use for production. Defaults to off.
         #
@@ -980,7 +983,7 @@ def nuitka_debug():
         # Enable vmprof based profiling of time spent. Not
         # working currently. Defaults to off.
         #
-        "--trace-execution",
+        # "--trace-execution",
         # Traced execution output, output the line of code
         # before executing it. Defaults to off.
         #
@@ -1118,7 +1121,7 @@ def nuitka_debug():
         # created program.
         ## Tracing features:
         #
-        "--report=./output/nuitka_report.log",
+        # "--report=./output/nuitka_report.log",
         # Report module, data files, compilation, plugin, etc.
         # details in an XML output file. This is also super
         # useful for issue reporting. These reports can e.g. be
@@ -1169,7 +1172,7 @@ def nuitka_debug():
         # Obsolete: You should use '--report' file instead.
         # Defaults to off.
         #
-        "--show-modules-output=./output/nuitka_modules.log",
+        # "--show-modules-output=./output/nuitka_modules.log",
         # Where to output '--show-modules', should be a
         # filename. Default is standard output.
         #
@@ -1323,7 +1326,7 @@ def nuitka_debug():
         # more digits are allowed, no strings are allowed.
         # Defaults to unused.
         #
-        "--product-version=0.4",
+        f"--product-version={toolpars['version']}",
         # Product version to use in version information. Same
         # rules as for file version. Defaults to unused.
         #
@@ -1389,7 +1392,7 @@ def nuitka_debug():
         # on '--target=wasi' and nothing else yet.
         ## Plugin options of 'anti-bloat' (categories: core):
         #
-        "--show-anti-bloat-changes",
+        # "--show-anti-bloat-changes",
         # Annotate what changes are done by the plugin.
         #
         # "--noinclude-setuptools-mode=NOINCLUDE_SETUPTOOLS_MODE",
@@ -1439,8 +1442,34 @@ def nuitka_debug():
         # package and then one choice, "error", "warning",
         # "nofollow", e.g. PyQt5:error.
     ]
+    args_standalone = [
+        "--standalone",
+        f"--include-package={toolpars['modname']}",
+        "--prefer-source-code",
+        "--onefile-as-archive",
+        "--warn-implicit-exceptions",
+        "--warn-unusual-code",
+        "--assume-yes-for-downloads",
+        "--output-filename=MOSControl",
+        "--output-dir=output",
+        "--deployment",
+        "--devel-missing-code-helpers",
+        "--devel-missing-trust",
+        "--show-progress",
+        "--show-memory",
+        "--show-modules",
+        "--windows-console-mode=disable",
+        f"--windows-icon-from-ico={toolpars['icon']}",
+        "--windows-uac-admin",
+        f"--linux-icon={toolpars['icon']}",
+        "--company-name=VALCOM",
+        f"--product-version={toolpars['version']}",
+        "--enable-plugins=pyside6",
+    ]
 
-    nuitka_interpret_and_compile(Path() / "moscontrol" / "__main__.py", *args_debug)
+    nuitka_interpret_and_compile(
+        Path(toolpars["modname"]) / "__main__.py", *args_standalone
+    )
 
 
 ############ ======================== COMPILE END ======================== ############
@@ -1475,7 +1504,7 @@ def upgrade_and_pack():
     #     shell.fillers.warning,
     # )
 
-    pack_to_exe()
+    pack_from_pyinstaller()
     # auto_pack_to_exe(moscontrol_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
@@ -1772,7 +1801,7 @@ def main():
                         )
 
                         git.clone_repository(
-                            "https://git.valcom.ru:3000/DimeLight/MOSControl.git",
+                            toolpars["git_src"],
                             home_name,
                             callbacks=get_git_callbacks(),
                             depth=1,
@@ -1840,7 +1869,7 @@ def main():
                     # гит не поставился или проект не скачался
 
                     shell.print(
-                        f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone https://git.valcom.ru:3000/DimeLight/MOSControl.git",
+                        f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {toolpars["git_src"]}",
                         shell.palette.BIRed,
                         shell.fillers.warning,
                     )

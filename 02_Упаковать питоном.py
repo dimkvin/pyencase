@@ -3,13 +3,13 @@
 Упаковка проекта в exe
 """
 
-from pytools import unitools
+from unitools import cd_up_get__autor__, run_proc_unitools
 
-__author__ = unitools.cd_up_get__autor__()
+__author__ = cd_up_get__autor__()
 
 if __name__ == "__main__":
 
-    unitools.run_proc_unitools("print_author_info")
+    run_proc_unitools("print_author_info")
 
-    # unitools.auto_pack_to_exe(Path() / "auto-py-to-exe" / "_auto-py-to-exe.json")
-    unitools.run_proc_unitools("pack_to_exe")
+    run_proc_unitools("pack_from_nuitka")
+    # run_proc_unitools("pack_to_exe")

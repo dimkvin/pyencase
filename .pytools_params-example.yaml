@@ -11,10 +11,16 @@ __author__: 'Дмитрий (@DimeLight)\nmail: <dimkvin@ya.ru>\ntelegram: @Dime
 author_src: 'https://t.me/DimeLight'
  # модуль qr будет отображать эту ссылку
 
-homename: MOSControl
+version: '1.0.0'
+  # версия программы
+
+icon: 'resources/icon.ico'
+  # иконка программы
+
+homename: 'MOSControl'
   # корневая папка проекта
 
-modname: moscontrol
+modname: 'moscontrol'
   # папка модуля python, предполагается что находится в папке проекта
 
 convert_ui:
