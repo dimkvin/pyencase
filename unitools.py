@@ -1449,7 +1449,8 @@ def pack_from_nuitka():
         "--warn-implicit-exceptions",
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
-        "--output-filename=MOSControl",
+        "--prefer-source-code",
+        f"--output-filename={toolpars['homename']}",
         "--output-dir=output",
         "--deployment",
         "--windows-console-mode=disable",
@@ -1461,7 +1462,6 @@ def pack_from_nuitka():
         "--show-memory",
         "--show-modules",
         "--enable-plugins=pyside6",
-        # "--include-qt-plugins=all",
     ]
 
     nuitka_interpret_and_compile(
