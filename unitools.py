@@ -591,7 +591,7 @@ def nuitka_interpret_and_compile(path_to_py: Path, *args: [str]):
 def pack_from_nuitka():
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
-    args_onefile = [
+    args_standalone = [
         ## Options:
         # "--module",
         # Create an importable binary extension module
@@ -607,7 +607,7 @@ def pack_from_nuitka():
         # sub-modules and sub-packages. Default is
         # 'accelerated'.
         #
-        # "--standalone",
+        "--standalone",
         # Enable standalone mode for output. This allows you to
         # transfer the created binary to other machines without
         # it using an existing Python installation. This also
@@ -615,7 +615,7 @@ def pack_from_nuitka():
         # follow-imports" and "--python-flag=no_site". Defaults
         # to off.
         #
-        "--onefile",
+        # "--onefile",
         # On top of standalone mode, enable onefile mode. This
         # means not a folder, but a compressed executable is
         # created and used. Defaults to off.
@@ -751,7 +751,7 @@ def pack_from_nuitka():
         # unpacks. Default is off.
         ## Data files:
         #
-        # "--include-package-data=PACKAGE",
+        f"--include-package-data={toolpars['modname']}",
         # Include data files for the given package name. DLLs
         # and extension modules are not data files and never
         # included like this. Can use patterns the filenames as
@@ -1442,8 +1442,8 @@ def pack_from_nuitka():
         # package and then one choice, "error", "warning",
         # "nofollow", e.g. PyQt5:error.
     ]
-    args_standalone = [
-        "--standalone",
+    args_onefile = [
+        "--onefile",
         f"--include-package={toolpars['modname']}",
         "--prefer-source-code",
         "--onefile-as-archive",
@@ -1459,12 +1459,15 @@ def pack_from_nuitka():
         "--show-memory",
         "--show-modules",
         "--windows-console-mode=disable",
+        "--disable-console",
         f"--windows-icon-from-ico={toolpars['icon']}",
         "--windows-uac-admin",
         f"--linux-icon={toolpars['icon']}",
         "--company-name=VALCOM",
         f"--product-version={toolpars['version']}",
         "--enable-plugins=pyside6",
+        "--include-qt-plugins=all",
+        "--disable-optimization",
     ]
 
     nuitka_interpret_and_compile(
@@ -1478,7 +1481,6 @@ def pack_from_nuitka():
 
 
 def upgrade_and_pack():
-
     "освежить/установить зависимости, подготовится и упаковать"
 
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
