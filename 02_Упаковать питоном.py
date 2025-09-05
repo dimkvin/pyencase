@@ -12,4 +12,4 @@ if __name__ == "__main__":
     run_proc_unitools("print_author_info")
 
     run_proc_unitools("pack_from_nuitka")
-    # run_proc_unitools("pack_to_exe")
+    # run_proc_unitools("pack_from_pyinstaller")

@@ -1,3 +1,4 @@
+#!/bin/python3
 from unitools import cd_up_get__autor__, run_proc_unitools
 
 ############ ======================== DEBUG START ======================== ############

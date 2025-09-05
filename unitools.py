@@ -1211,7 +1211,7 @@ def pack_from_nuitka():
         # spawned console will be hidden and an already existing
         # console will behave like 'force'. Default is 'force'.
         #
-        "--windows-icon-from-ico=ui/resources/icon.ico",
+        # "--windows-icon-from-ico={toolpars['icon']}",
         # Add executable icon. Can be given multiple times for
         # different resolutions or files with multiple icons
         # inside. In the later case, you may also suffix with
@@ -1223,7 +1223,7 @@ def pack_from_nuitka():
         # Copy executable icons from this existing executable
         # (Windows only).
         #
-        "--onefile-windows-splash-screen-image=./ui/resources/splash.png",
+        # "--onefile-windows-splash-screen-image={toolpars['icon']}",
         # When compiling for Windows and onefile, show this
         # while loading the application. Defaults to off.
         #
@@ -1306,7 +1306,7 @@ def pack_from_nuitka():
         # multiple times. Default empty.
         ## Linux specific controls:
         #
-        "--linux-icon=ui/resources/icon.ico",
+        f"--linux-icon={toolpars['icon']}",
         # Add executable icon for onefile binary to use. Can be
         # given only one time. Defaults to Python icon if
         # available.
@@ -1767,14 +1767,16 @@ def main():
         # ======================== разобрались с существованием окружения ========================
 
         # дальше 01
+        script01 = str(list(home_dir.glob("tools/01_*"))[0].absolute())
+        # поиск ! нужно как-то стабилизировать путь к tools
         shell.print(
-            f"Запускается скрипт {shell.palette.BIPurple}{self_name.absolute()}",
+            f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
             shell.palette.BGreen,
             shell.fillers.caption,
         )
 
-        run_in_venv("python tools/01_*", venv_dir)
-        # пуск 01 ! нужно как-то стабилизировать путь к tools
+        run_in_venv(f"python {script01}", venv_dir)
+        # пуск 01
 
     else:
         match os.sys.argv[1]:

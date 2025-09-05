@@ -1,4 +1,4 @@
-#pyyaml #?
+pyyaml
 qrcode
 pygit2
 auto-py-to-exe
