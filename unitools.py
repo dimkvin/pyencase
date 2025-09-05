@@ -751,7 +751,7 @@ def pack_from_nuitka():
         # unpacks. Default is off.
         ## Data files:
         #
-        f"--include-package-data={toolpars['modname']}",
+        # f"--include-package-data={toolpars['modname']}",
         # Include data files for the given package name. DLLs
         # and extension modules are not data files and never
         # included like this. Can use patterns the filenames as
@@ -1444,34 +1444,28 @@ def pack_from_nuitka():
     ]
     args_onefile = [
         "--onefile",
-        f"--include-package={toolpars['modname']}",
-        "--prefer-source-code",
-        "--onefile-as-archive",
+        # "--nofollow-imports",
+        # f"--include-package={toolpars['modname']}",
         "--warn-implicit-exceptions",
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
         "--output-filename=MOSControl",
         "--output-dir=output",
         "--deployment",
-        "--devel-missing-code-helpers",
-        "--devel-missing-trust",
-        "--show-progress",
-        "--show-memory",
-        "--show-modules",
         "--windows-console-mode=disable",
-        "--disable-console",
         f"--windows-icon-from-ico={toolpars['icon']}",
-        "--windows-uac-admin",
         f"--linux-icon={toolpars['icon']}",
         "--company-name=VALCOM",
         f"--product-version={toolpars['version']}",
+        "--show-progress",
+        "--show-memory",
+        "--show-modules",
         "--enable-plugins=pyside6",
-        "--include-qt-plugins=all",
-        "--disable-optimization",
+        # "--include-qt-plugins=all",
     ]
 
     nuitka_interpret_and_compile(
-        Path(toolpars["modname"]) / "__main__.py", *args_standalone
+        Path(toolpars["modname"]) / "__main__.py", *args_onefile
     )
 
 
