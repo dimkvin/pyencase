@@ -1688,7 +1688,10 @@ def flash_upload(src: Path, dest: Path):
 
 def my_flash_upload():
     "скинуть на мою флешку"
-    flash_upload(Path("output/MOSControl"), Path("/media/user/purple/"))
+    flash_upload(
+        Path(f"output/{toolpars['homename']}_{toolpars['version']}"),
+        Path("/media/user/purple/"),
+    )
     shell.print("Скинулось", shell.palette.BIYellow, shell.fillers.caption)
 
 
