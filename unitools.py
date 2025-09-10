@@ -542,6 +542,9 @@ def pack_from_pyinstaller():
     """Упаковка в exe
     вызов настроенного pyinstaller`а"""
 
+    set_ver_mod()
+    # обновляем версию
+
     icon_path = str(Path("./ui/resources/icon.ico").absolute())
     "Путь к иконке"
     module = toolpars["modname"]
@@ -558,7 +561,7 @@ def pack_from_pyinstaller():
         "-F",
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={toolpars["homename"]}",
+        f"-n={toolpars['homename']}_{toolpars['version']}",
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -599,6 +602,9 @@ def nuitka_interpret_and_compile(path_to_py: Path, *args: [str]):
 
 def pack_from_nuitka():
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
+
+    set_ver_mod()
+    # обновляем версию
 
     args_standalone = [
         ## Options:
@@ -925,7 +931,7 @@ def pack_from_nuitka():
         # into any package.
         ## Output choices:
         #
-        "--output-filename=MOSControl",
+        f"--output-filename={toolpars['homename']}_{toolpars['version']}",
         # Specify how the executable should be named. For
         # extension modules there is no choice, also not for
         # standalone mode and using it will be an error. This
@@ -1459,7 +1465,7 @@ def pack_from_nuitka():
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
         "--prefer-source-code",
-        f"--output-filename={toolpars['homename']}",
+        f"--output-filename={toolpars['homename']}_{toolpars['version']}",
         "--output-dir=output",
         "--deployment",
         "--windows-console-mode=disable",
