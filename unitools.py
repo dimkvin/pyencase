@@ -187,7 +187,9 @@ def print_doc_and_result(func):
 def set_ver_mod():
     "замена версии модуля"
     do_switch_term(
-        toolpars["modname"], "__version__", f'__version__="{toolpars["version"]}"'
+        Path(f"{toolpars["modname"]}/__init__.py"),
+        "__version__",
+        f'__version__="{toolpars["version"]}"',
     )
 
 
