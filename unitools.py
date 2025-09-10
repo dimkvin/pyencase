@@ -19,7 +19,7 @@ def get_toolpar() -> dict:
 
     if not (file_yaml := Path(".pytools_params.yaml")).exists():
         # если рядом нет то выше где-то
-        file_yaml = Path("../pytools_params.yaml")
+        file_yaml = Path("../.pytools_params.yaml")
 
     with open(
         str(file_yaml),
@@ -123,14 +123,15 @@ class shell:
             )
 
 
+_print_doc_and_result_tabs = 0
+
+
 def print_doc_and_result(func):
     """Декоратор, печатающий __doc__ и bool результат"""
 
-    _print_doc_and_result_tabs = 0
-
     def print_doc_and_result_wrapper(*args, **kwargs):
 
-        nonlocal _print_doc_and_result_tabs
+        global _print_doc_and_result_tabs
 
         if func.__doc__ is not None:
             # если есть доки
@@ -189,7 +190,7 @@ def set_ver_mod():
     do_switch_term(
         Path(f"{toolpars["modname"]}/__init__.py"),
         "__version__",
-        f'__version__="{toolpars["version"]}"',
+        f'__version__ = "{toolpars["version"]}"',
     )
 
 
