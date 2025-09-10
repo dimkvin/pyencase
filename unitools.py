@@ -18,6 +18,7 @@ def get_toolpar() -> dict:
     import yaml
 
     if not (file_yaml := Path(".pytools_params.yaml")).exists():
+        # если рядом нет то выше где-то
         file_yaml = Path("../pytools_params.yaml")
 
     with open(
@@ -25,6 +26,7 @@ def get_toolpar() -> dict:
         "r",
         encoding="utf-8",
     ) as file:
+        # грузим в proj
         proj = yaml.safe_load(file)
 
     return proj
@@ -180,6 +182,13 @@ def print_doc_and_result(func):
         return result
 
     return print_doc_and_result_wrapper
+
+
+def set_ver_mod():
+    "замена версии модуля"
+    do_switch_term(
+        toolpars["modname"], "__version__", f'__version__="{toolpars["version"]}"'
+    )
 
 
 @print_doc_and_result
@@ -1493,6 +1502,9 @@ def upgrade_and_pack():
     shell.print("Обновили UI", shell.palette.Cyan, shell.fillers.caption)
     # ======================== разобрались с UI ========================
 
+    set_ver_mod()
+    # обновляем версию
+
     shell.print("Проект готов к сборке", shell.palette.BIYellow, shell.fillers.caption)
     # shell.print(
     #     "Начинаем упаковывать, сейчас откроется окно, нужно нажать\nбольшую внизу кнопку, подождать 2 кнопки и закрыть окно",
@@ -1534,15 +1546,16 @@ def pyside6_rcc(relative_full_name_qrc: str, relative_full_name_rc_py: str):
         shell.print(f"Файл ресурсов успешно обновлён в {relative_full_name_rc_py} !")
 
 
-def do_switch_term(filename, search_term, switch_term):
-    """Замена строки в файле
-    search_term на switch_term"""
+def do_switch_term(filename, search_term, switch_term, max_area=50):
+    """Замена (всей) строки в файле
+    меняет строку с search_term на switch_term"""
 
     with open(filename, "r", encoding="utf-8") as file:
         # Читаем весь файл
         lines = file.readlines()
 
     modified = False
+
     for i, line in enumerate(lines):
         # Модифицируем нужные строки
         if search_term in line:
@@ -1551,7 +1564,7 @@ def do_switch_term(filename, search_term, switch_term):
             modified = True
             break
 
-        elif i > 50:
+        elif i > max_area:
             shell.print(f'Строка "{search_term}" не найдена', shell.palette.IBlue)
             break
 
