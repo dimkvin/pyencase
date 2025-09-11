@@ -185,6 +185,7 @@ def print_doc_and_result(func):
     return print_doc_and_result_wrapper
 
 
+@print_doc_and_result
 def set_ver_mod():
     "замена версии модуля"
     do_switch_term(
@@ -1475,7 +1476,7 @@ def pack_from_nuitka():
         f"--windows-icon-from-ico={toolpars['icon']}",
         f"--linux-icon={toolpars['icon']}",
         "--company-name=VALCOM",
-        f"--product-version={toolpars['version']}",
+        f"--product-version={toolpars['version'].rsplit(' ')[0]}",
         "--show-progress",
         "--show-memory",
         "--show-modules",
