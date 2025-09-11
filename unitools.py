@@ -1461,10 +1461,16 @@ def pack_from_nuitka():
         # package and then one choice, "error", "warning",
         # "nofollow", e.g. PyQt5:error.
     ]
-    args_onefile = [
-        "--onefile",
+    args_second = [
+        # "--onefile",
         # "--nofollow-imports",
         # f"--include-package={toolpars['modname']}",
+        "--mode=app",
+        "--python-flag=-O",
+        "--python-flag=-S",
+        "--python-flag=-u",
+        "--python-flag=-B",
+        "--python-flag=-m",
         "--warn-implicit-exceptions",
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
@@ -1483,9 +1489,7 @@ def pack_from_nuitka():
         "--enable-plugins=pyside6",
     ]
 
-    nuitka_interpret_and_compile(
-        Path(toolpars["modname"]) / "__main__.py", *args_onefile
-    )
+    nuitka_interpret_and_compile(Path(toolpars["modname"]), *args_second)
 
 
 ############ ======================== COMPILE END ======================== ############
