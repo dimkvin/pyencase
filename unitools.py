@@ -688,7 +688,7 @@ def pack_from_nuitka():
         # module it creates, and make it available for import by
         # the code. Default empty.
         #
-        # "--include-plugin-directory=moscontrol",
+        # "--include-plugin-directory=mostest",
         # Include also the code found in that directory,
         # considering as if they are each given as a main file.
         # Overrides all other inclusion options. You ought to
@@ -1522,10 +1522,10 @@ def upgrade_and_pack():
     # )
 
     pack_from_pyinstaller()
-    # auto_pack_to_exe(moscontrol_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
+    # auto_pack_to_exe(mostest_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
-        "Готово, программа в папке MOSControl/output/",
+        f"Готово, программа в папке {toolpars[homename]}/output/",
         shell.palette.BIYellow,
         shell.fillers.caption,
     )
