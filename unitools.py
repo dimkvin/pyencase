@@ -17,9 +17,11 @@ def get_toolpar() -> dict:
     "хаваем параметры из ./.pytools_params.yaml"
     import yaml
 
-    if not (file_yaml := Path(".pytools_params.yaml")).exists():
+    name_file = ".pytools_params.yaml"
+
+    if not (file_yaml := Path(name_file)).exists():
         # если рядом нет то выше где-то
-        file_yaml = Path("../.pytools_params.yaml")
+        file_yaml = Path(f"../{name_file}")
 
     with open(
         str(file_yaml),
@@ -186,12 +188,12 @@ def print_doc_and_result(func):
 
 
 @print_doc_and_result
-def set_ver_mod():
+def set_ver_mod(num: str = ""):
     "замена версии модуля"
     do_switch_term(
-        Path(f"{toolpars["modname"]}/__init__.py"),
+        Path(f"{toolpars[f"modname{num}"]}/__init__.py"),
         "__version__",
-        f'__version__ = "{toolpars["version"]}"',
+        f'__version__ = "{toolpars[f"version{num}"]}"',
     )
 
 
@@ -533,25 +535,51 @@ def run_capture(command: str | list[str]) -> CompletedProcess:
 
 
 @print_doc_and_result
-def run_proc_unitools(proc_name: str):
+def run_proc_unitools(proc_name: str, *args, **kwargs):
     "Запуск процедуры из unitools в ../.venv"
 
-    run_code_in_venv(f'"from tools.unitools import {proc_name}; {proc_name}()"')
+    args_str = ""
+    "строка аргументов"
+
+    for i in args:
+
+        if type(i) is str:
+            # если аргумент - строка
+            i = f'"{i}"'
+            # то нужно обволакивать
+
+        args_str += f"{i},"
+
+    for name, i in kwargs.items():
+
+        if type(i) is str:
+            # если аргумент - строка
+            i = f'"{i}"'
+            # то нужно обволакивать
+
+        args_str += f"{i}={j},"
+
+    run_code_in_venv(
+        f'"from tools.unitools import {proc_name}; {proc_name}({args_str.removesuffix(',')})"'
+    )
 
 
 ############ ======================== COMPILE START ======================== ############
 
 
-def pack_from_pyinstaller():
+def pack_from_pyinstaller(num=""):
     """Упаковка в exe
     вызов настроенного pyinstaller`а"""
 
-    set_ver_mod()
+    set_ver_mod(num)
     # обновляем версию
+
+    convert_ui(num)
+    # обновляем ui
 
     icon_path = str(Path("./ui/resources/icon.ico").absolute())
     "Путь к иконке"
-    module = toolpars["modname"]
+    module = toolpars[f"modname{num}"]
     add_data = str(Path(module).absolute()) + f":./{module}"
     "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
@@ -565,7 +593,7 @@ def pack_from_pyinstaller():
         "-F",
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={toolpars['homename']}_{toolpars['version']}",
+        f"-n={toolpars[f'homename{num}']}_{toolpars[f'version{num}']}",
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -1631,13 +1659,13 @@ def convert_ui_to(
     do_switch_term(relative_full_name_ui_py, search_term, switch_term)
 
 
-def convert_ui():
+def convert_ui(num=""):
     """Конвертация всех ui файлов для PySide
     с жесткими, относительными надпапки приложения, ссылками
     на конвертированные и исходные фалйы ui и ресурсов"""
 
     p = Path()
-    relative_path_app_root = p / toolpars["modname"]
+    relative_path_app_root = p / toolpars[f"modname{num}"]
     "Где приложение"
     relative_full_name_qrc = p / "ui" / "resources.qrc"
     "Где ресурсы"
@@ -1648,7 +1676,7 @@ def convert_ui():
 
     # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
-    file_dict = toolpars["convert_ui"]
+    file_dict = toolpars[f"convert_ui{num}"]
 
     shell.print(
         f"Настроено {len(file_dict)} файлов, считаем:... ",
@@ -1907,4 +1935,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # main()
+    pack_from_pyinstaller("_server")
