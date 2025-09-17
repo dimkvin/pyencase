@@ -557,7 +557,7 @@ def run_proc_unitools(proc_name: str, *args, **kwargs):
             i = f'"{i}"'
             # то нужно обволакивать
 
-        args_str += f"{i}={j},"
+        args_str += f"{name}={i},"
 
     run_code_in_venv(
         f'"from tools.unitools import {proc_name}; {proc_name}({args_str.removesuffix(',')})"'
@@ -574,8 +574,9 @@ def pack_from_pyinstaller(num=""):
     set_ver_mod(num)
     # обновляем версию
 
-    convert_ui(num)
-    # обновляем ui
+    if toolpars["convert_ui"] is not None:
+        convert_ui(num)
+        # обновляем ui
 
     icon_path = str(Path("./ui/resources/icon.ico").absolute())
     "Путь к иконке"
@@ -613,16 +614,6 @@ def pack_from_pyinstaller(num=""):
     # print(shell.palette.NC)
 
 
-def auto_pack_to_exe(path_to_configs: Path):
-    """Упаковка в exe
-    auto-py-to-exe с настройками"""
-
-    command = ["auto-py-to-exe", "-c", path_to_configs]
-
-    if run(command).returncode == 0:
-        shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
-
-
 def nuitka_interpret_and_compile(path_to_py: Path, *args: [str]):
     "Интерпретация и компиляция Nuitka`ой"
 
@@ -637,6 +628,10 @@ def pack_from_nuitka():
 
     set_ver_mod()
     # обновляем версию
+
+    if toolpars["convert_ui"] is not None:
+        convert_ui()
+        # обновляем ui
 
     args_standalone = [
         ## Options:
@@ -1558,7 +1553,7 @@ def upgrade_and_pack():
     # auto_pack_to_exe(mostest_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
-        f"Готово, программа в папке {toolpars[homename]}/output/",
+        f"Готово, программа в папке {toolpars['homename']}/output/",
         shell.palette.BIYellow,
         shell.fillers.caption,
     )
