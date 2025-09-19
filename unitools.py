@@ -1498,7 +1498,7 @@ def pack_from_nuitka():
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
         "--prefer-source-code",
-        f"--output-filename={toolpars['homename']}_{toolpars['version']}",
+        f"--output-filename={toolpars['homename']}_{toolpars['version']}.{"bin" if platform.system() == 'Linux' else 'exe'}",
         "--output-dir=output",
         "--deployment",
         "--windows-console-mode=disable",
