@@ -594,7 +594,7 @@ def pack_from_pyinstaller(num=""):
         "-F",
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={toolpars[f'homename{num}']}_{toolpars[f'version{num}']}",
+        f"-n={toolpars[f'homename{num}']}_{toolpars[f'version{num}']}.{"bin" if platform.system() == 'Linux' else 'exe'}",
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
