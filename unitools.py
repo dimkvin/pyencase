@@ -198,14 +198,14 @@ def set_ver_mod(num: str = ""):
 
 
 @print_doc_and_result
-def search_folder(folder_name, search_folder_name: Path):
+def search_folder(folder_name, search_folder_name: Path) -> Path | None:
     "Рекурсивный поиск папки..."
 
-    for root, dirs, files in os.walk(search_folder_name):
-        if folder_name in dirs:
-            return Path(root + "/" + folder_name)
-
-    return None
+    finded = list(Path(search_folder_name).glob(folder_name))
+    if len(finded) > 0:
+        return finded[0]
+    else:
+        return None
 
 
 @print_doc_and_result
@@ -239,7 +239,7 @@ def run_bash(
         capture = None
 
     return run(
-        command,
+        rf'"{command}"',
         shell=True,
         executable=cmd_name,
         capture_output=capture,
@@ -1729,7 +1729,7 @@ def my_flash_upload():
 ######################## ======================== инициализация инструментов END ======================== ########################
 
 
-def main():
+def main(args):
 
     # ======================== переменные (ENV так сказать) ========================
 
@@ -1738,17 +1738,17 @@ def main():
     os.chdir(Path(__file__).absolute().parent.parent)
     # сразу висим над "tools"
 
-    self_name = os.sys.argv[0]
+    self_name = __file__
     tmp_dir_name = ".tmp"
     venv_name = ".venv"
 
     # ======================== старт ========================
 
-    if len(os.sys.argv) == 1:
+    if len(args) == 1:
         # если не дали аргументы
 
         shell.print(
-            f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору{__author__}""",
+            f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пиите автору\n{__author__}""",
             shell.palette.BIWhite,
             shell.fillers.caption,
         )
@@ -1816,7 +1816,7 @@ def main():
         # ======================== разобрались с существованием окружения ========================
 
         # дальше 01
-        script01 = str(list(home_dir.glob("tools/01_*"))[0].absolute())
+        script01 = rf'"{list(home_dir.glob("tools/01_*"))[0].absolute()}"'
         # поиск ! нужно как-то стабилизировать путь к tools
         shell.print(
             f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
@@ -1828,7 +1828,7 @@ def main():
         # пуск 01
 
     else:
-        match os.sys.argv[1]:
+        match args[1]:
             # берём аргумент командной строки
 
             case "download":
@@ -1930,5 +1930,7 @@ def main():
 
 
 if __name__ == "__main__":
-    # main()
-    pack_from_pyinstaller("_server")
+
+    main(os.sys.argv)
+
+    # pack_from_pyinstaller("_server") # debug

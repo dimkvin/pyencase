@@ -5,8 +5,11 @@
 git_src: 'https://git.valcom.ru:3000/DimeLight/MOSControl.git'
  # расположение репозитория исходников
 
-__author__: 'Дмитрий (@DimeLight)\nmail: <dimkvin@ya.ru>\ntelegram: @DimeLight'
-  # просто питоновская строчка подписи автора
+__author__: |
+  Дмитрий (@DimeLight)
+  mail: <dimkvin@ya.ru>
+  telegram: @DimeLight
+# просто питоновская строчка подписи автора
 
 author_src: 'https://t.me/DimeLight'
  # модуль qr будет отображать эту ссылку
