@@ -217,7 +217,7 @@ def main(args:list[str]):
                 # гит не поставился или проект не скачался
 
                 shell.print(
-                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf["git_src"]}",
+                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf['git_src']}",
                     shell.palette.BIRed,
                     shell.fillers.warning,
                 )
@@ -408,12 +408,15 @@ def print_doc_and_result(func):
 
 
 @print_doc_and_result
-def set_ver_mod(num: str = ""):
+def set_ver_mod():
     "замена версии модуля"
+
+    proj_conf = proj_conf_init()
+
     do_switch_term(
-        f"{proj_conf[f"modname{num}"]}/__init__.py",
+        f"{proj_conf[f'modname']}/__init__.py",
         "__version__",
-        f'__version__ = "{proj_conf[f"version{num}"]}"',
+        f'__version__ = "{proj_conf[f"version"]}"',
     )
 
 
@@ -720,14 +723,14 @@ def pip_install_requiments(
 ):
     "Установка/обновление всего из requirements.txt"
 
-    # print(shell.palette.BBlack)
+    print(shell.palette.BBlack)
 
     run_in_venv(
         f"pip install --no-cache-dir -Ur {str(path_to_requirements.absolute())}",
         venv_dir,
     )
 
-    # print(shell.palette.NC)
+    print(shell.palette.NC)
 
 
 @print_doc_and_result
@@ -784,7 +787,7 @@ def run_capture(command: str | list[str]) -> CompletedProcess[str]:
 
 
 @print_doc_and_result
-def run_proc_unitools(proc_name: str, *args, **kwargs):
+def run_proc_unitools(proc_name: str, capture: bool = False, *args, **kwargs):
     "Запуск процедуры из unitools в ../.venv"
 
     args_str = ""
@@ -808,28 +811,33 @@ def run_proc_unitools(proc_name: str, *args, **kwargs):
 
         args_str += f"{name}={i},"
 
-    return run_code_in_venv(
-        f'"from tools.unitools import {proc_name}; print({proc_name}({args_str.removesuffix(',')}))"'
+    args_str = args_str.removesuffix(',')
+
+    func_stdout =  run_code_in_venv(
+        f'"from tools.unitools import {proc_name}; print({proc_name}({args_str}))"',
+        capture=capture
     ).stdout
+
+    if capture:
+        return func_stdout
 
 
 ############ ======================== COMPILE START ======================== ############
 
 
-def pack_from_pyinstaller(num=""):
+def pack_from_pyinstaller():
     """Упаковка в exe
     вызов настроенного pyinstaller`а"""
 
-    set_ver_mod(num)
-    # обновляем версию
+    proj_conf = proj_conf_init()
 
     if proj_conf["convert_ui"] is not None:
-        convert_ui(num)
+        convert_ui()
         # обновляем ui
 
     icon_path = str(Path("./ui/resources/icon.ico").absolute())
     "Путь к иконке"
-    module = str(proj_conf[f"modname{num}"])
+    module = str(proj_conf["modname"])
     add_data = str(Path(module).absolute()) + f":./{module}"
     "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
@@ -839,11 +847,11 @@ def pack_from_pyinstaller(num=""):
 
     command = [
         "pyinstaller",
-        "-y",
-        "-F",
+        "-y", # --noconfirm Replace output directory (default: SPECPATH\dist\SPECNAME) without asking for confirmation
+        "-F", # --onefile
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={proj_conf[f'homename{num}']}_{proj_conf[f'version{num}']}.{"bin" if platform.system() == 'Linux' else 'exe'}",
+        f"-n={proj_conf[f'homename']}_{proj_conf[f'version']}." + ('bin' if platform.system() == 'Linux' else 'exe'),
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -1747,7 +1755,7 @@ def pack_from_nuitka():
         "--warn-unusual-code",
         "--assume-yes-for-downloads",
         "--prefer-source-code",
-        f"--output-filename={proj_conf['homename']}_{proj_conf['version']}.{"bin" if platform.system() == 'Linux' else 'exe'}",
+        f"--output-filename={proj_conf['homename']}_{proj_conf['version']}." +("bin" if platform.system() == 'Linux' else 'exe'),
         "--output-dir=output",
         "--deployment",
         "--windows-console-mode=disable",
@@ -1903,7 +1911,7 @@ def convert_ui_to(
     do_switch_term(relative_full_name_ui_py, search_term, switch_term)
 
 
-def convert_ui(num:str = ""):
+def convert_ui():
     """Конвертация всех ui файлов для PySide
     с жесткими, относительными надпапки приложения, ссылками
     на конвертированные и исходные фалйы ui и ресурсов"""
@@ -1911,7 +1919,7 @@ def convert_ui(num:str = ""):
     proj_conf = proj_conf_init()
 
     p = Path()
-    relative_path_app_root = p / str(proj_conf[f"modname{num}"])
+    relative_path_app_root = p / str(proj_conf[f"modname"])
     "Где приложение"
     relative_full_name_qrc = p / "ui" / "resources.qrc"
     "Где ресурсы"
@@ -1922,7 +1930,7 @@ def convert_ui(num:str = ""):
 
     # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
-    file_dict: str | dict[str, str]= proj_conf[f"convert_ui{num}"]
+    file_dict: str | dict[str, str]= proj_conf[f"convert_ui"]
 
     if type(file_dict) is not dict[str,str]:
         # если там просто строка, то конвертировать нечего (точнее некуда)
