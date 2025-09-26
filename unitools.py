@@ -16,27 +16,33 @@ def main(args:list[str]):
 
     # ======================== переменные (ENV так сказать) ========================
 
-    # os.chdir(Path(__file__).absolute().parent.parent)
-    # сразу висим над "tools"
-
     self_name = __file__
-    tmp_dir_name = ".tmp"
     venv_name = ".venv"
 
-    _ = create_venv(venv_dir := Path(venv_name))
-    # Сразу создаём окружение
-    _ = install_mod("pyyaml", venv_dir)
-    # ставим читалку
+    venv_dir = Path(venv_name)
+
+    if len(args) == 1:
+        # если не дали аргументы
+        _ = create_venv(venv_dir)
+        # Сразу создаём окружение
+        _ = install_mod("pyyaml", venv_dir)
+        # ставим читалку
+        return run_in_venv(f"python {self_name} invienv", venv_dir)
+        # пускаем себя
+
     proj_conf = proj_conf_init()
     # Читаем yaml с параметрами проекта
-    if proj_conf is None:
+
+    # print(proj_conf) # debug
+
+    if proj_conf == {}:
         shell.print(
             "Не найден файл конфигурации проекта .pytools_params.yaml",
             shell.palette.BIRed,
             shell.fillers.warning,
         )
 
-        return
+        return 1
 
     __author__ = proj_conf["__author__"]
 
@@ -44,230 +50,199 @@ def main(args:list[str]):
 
     # ======================== старт ========================
 
-    if len(args) == 1:
-        # если не дали аргументы
-        shell.print(
-            f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору:\n{__author__}""",
-            shell.palette.BIWhite,
-            shell.fillers.caption,
-        )
+    match args[1]:
+        # берём аргумент командной строки
 
-        if home_dir := search_folder(home_name, Path().absolute().parent):
-            # ======================== скачано ========================
+        case "invienv":
 
             shell.print(
-                f"Папка проекта найдена: {home_dir}",
-                shell.palette.Yellow,
+                f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору:\n{__author__}""",
+                shell.palette.BIWhite,
                 shell.fillers.caption,
             )
 
-            os.chdir(home_dir)
+            if home_dir := search_folder(home_name, Path().absolute().parent):
+                # ======================== скачано ========================
 
-            venv_dir = venv_dir.replace(Path(venv_name))
-            # переместили venv с pyyaml)))
+                shell.print(
+                    f"Папка проекта найдена: {home_dir}",
+                    shell.palette.Yellow,
+                    shell.fillers.caption,
+                )
 
-            # ======================== Переместились в корень проекта ========================
+                os.chdir(home_dir)
 
-        else:
-            # ======================== не скачано ========================
+                # ======================== Переместились в корень проекта ========================
 
+            else:
+                # ======================== не скачано ========================
+
+                shell.print(
+                    "Корня проекта рядом нет :( , поэтому создам его в этой папке",
+                    shell.palette.Green,
+                    shell.fillers.caption,
+                )
+
+            _ = create_venv(venv_dir)
+            # создаём venv если нет
+
+            if home_dir is None:
+                # дома нет
+                
+                _ = run_in_venv(f"python {self_name} download", venv_dir)
+                # пуск download: загружаем проект, переходим в него
+                home_dir = Path('.')
+
+                return run_in_venv(f"python {self_name} invienv", venv_dir)
+                # перезапуск в новом окружении
+
+            pip_install_requiments(Path("tools/requirements.txt"))
+            # мои реки ! нужно как-то стабилизировать путь к tools
+            pip_install_requiments()
+            # проекта реки
+            # ======================== разобрались с существованием окружения ========================
+
+            # дальше 01
+            script01 = rf'"{list(home_dir.glob("tools/01_*"))[0].absolute()}"'
+            # поиск ! нужно как-то стабилизировать путь к tools
             shell.print(
-                "Корня проекта рядом нет :( , поэтому создам его в этой папке",
-                shell.palette.Green,
+                f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
+                shell.palette.BGreen,
                 shell.fillers.caption,
             )
 
-            # ======================== разбираем .venv ========================
+            _ = run_in_venv(f"python {script01}", venv_dir)
+            # пуск 01
 
-            # ищем .tmp
-            if (tmp_dir := search_folder(tmp_dir_name, Path().absolute().parent)) is None:
-                # не получили tmp
-                tmp_dir = Path(tmp_dir_name).absolute()
-                # путь tmp
+        case "download":
 
-                tmp_dir.mkdir(0o777, True, True)
-                # делаем временную папочку
+            # ======================== загрузка проекта с гита ========================
 
-            venv_dir: Path = tmp_dir / venv_name
-            # запомнили куда tmp/venv
+            if install_mod("pygit2", Path('.venv')):
+                # установка модуля pygit2
+                import pygit2 as git  # pyright: ignore[reportMissingImports]
 
-        _ = create_venv(venv_dir)
-        # создаём venv если нет
+                if (repos := git.discover_repository(home_name)) is None:
+                    # если гит не нашёл репоз
 
-        if home_dir is None:
-            # дома нет
-            _ = run_in_venv(f"python {self_name} download", venv_dir)
-            # пуск download: загружаем проект, переходим в него
-            home_dir = Path('.')
+                    homedir = Path(home_name)
 
-        # ищем .tmp
-        if tmp_dir := search_folder(tmp_dir_name, Path().absolute().parent):
-            # получили tmp
+                    if homedir.exists():
+                        # делитим папку
+                        homedir.rmdir()
 
-            venv_dir = venv_dir.replace(Path(venv_name))
-            # переместили .venv домой
+                    shell.print(
+                        "Сейчас будет качаться, оно не зависло, просто долго качает...",
+                        shell.palette.IGreen,
+                        shell.fillers.caption,
+                    )
 
-            tmp_dir.rmdir()
-            # удаляем временную папочку
+                    _ = git.clone_repository(
+                        str(proj_conf["git_src"]),
+                        home_name,
+                        callbacks=get_git_callbacks(),
+                        depth=1,
+                    )
 
-        pip_install_requiments(Path("tools/requirements.txt"))
-        # мои реки ! нужно как-то стабилизировать путь к tools
-        pip_install_requiments()
-        # проекта реки
-        # ======================== разобрались с существованием окружения ========================
+                    shell.print(
+                        "Оно наконец-то скачалось",
+                        shell.palette.Yellow,
+                        shell.fillers.caption,
+                    )
 
-        # дальше 01
-        script01 = rf'"{list(home_dir.glob("tools/01_*"))[0].absolute()}"'
-        # поиск ! нужно как-то стабилизировать путь к tools
-        shell.print(
-            f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
-            shell.palette.BGreen,
-            shell.fillers.caption,
-        )
+                    shell.print(
+                        "Корень проекта теперь есть :)",
+                        shell.palette.Yellow,
+                        shell.fillers.caption,
+                    )
+                    # корень проекта теперь есть :)
 
-        _ = run_in_venv(f"python {script01}", venv_dir)
-        # пуск 01
+                    os.chdir(homedir)
+                    # перешли в корень проекта
 
-    else:
+                    venv_dir = venv_dir.replace(Path(venv_name))
+                    # переместили .venv домой
 
-        match args[1]:
-            # берём аргумент командной строки
+                    # ======================== поставили всё ========================
 
-            case "download":
+                else:
+                    # если гит нашёл репоз
 
-                # ======================== загрузка проекта с гита ========================
+                    os.chdir(repos)
+                    # перешли в корень проекта
 
-                if install_mod("pygit2", Path('.venv')):
-                    # установка модуля pygit2
-                    import pygit2 as git
+                    repos = git.Repository(Path('.'))
 
-                    if (repos := git.discover_repository(home_name)) is None:
-                        # если гит не нашёл репоз
+                    shell.print(
+                        "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
+                    )
 
-                        homedir = Path(home_name)
-
-                        if homedir.exists():
-                            # делитим папку
-                            homedir.rmdir()
+                    try:
 
                         shell.print(
-                            "Сейчас будет качаться, оно не зависло, просто долго качает...",
-                            shell.palette.IGreen,
+                            "Сейчас будет качаться",
+                            shell.palette.Green,
                             shell.fillers.caption,
                         )
 
-                        _ = git.clone_repository(
-                            str(proj_conf["git_src"]),
-                            home_name,
-                            callbacks=get_git_callbacks(),
-                            depth=1,
+                        _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+
+                        repos.merge(
+                            repos.lookup_reference(
+                                "refs/remotes/origin/master"
+                            ).target,
+                            git.enums.MergeFavor.THEIRS,
                         )
+                        # это git pull если что XD
+
+                    except Exception as e:
 
                         shell.print(
-                            "Оно наконец-то скачалось",
-                            shell.palette.Yellow,
-                            shell.fillers.caption,
+                            f"Что-то с репозиториями:\n{e}",
+                            shell.palette.BIRed,
+                            shell.fillers.warning,
                         )
-
-                        shell.print(
-                            "Корень проекта теперь есть :)",
-                            shell.palette.Yellow,
-                            shell.fillers.caption,
-                        )
-                        # корень проекта теперь есть :)
-
-                        os.chdir(homedir)
-                        # перешли в корень проекта
-
-                        # ======================== поставили всё ========================
 
                     else:
 
-                        os.chdir(repos)
-                        # перешли в корень проекта
-
-                        repos = git.Repository(Path('.'))
-
                         shell.print(
-                            "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
+                            "Обоновили код",
+                            shell.palette.Cyan,
+                            shell.fillers.caption,
                         )
 
-                        try:
+                    # ======================== разобрались с гитом ========================
 
-                            shell.print(
-                                "Сейчас будет качаться",
-                                shell.palette.Green,
-                                shell.fillers.caption,
-                            )
+            else:
+                # гит не поставился или проект не скачался
 
-                            _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+                shell.print(
+                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf["git_src"]}",
+                    shell.palette.BIRed,
+                    shell.fillers.warning,
+                )
 
-                            repos.merge(
-                                repos.lookup_reference(
-                                    "refs/remotes/origin/master"
-                                ).target,
-                                git.enums.MergeFavor.THEIRS,
-                            )
-                            # это git pull если что XD
-
-                        except Exception as e:
-
-                            shell.print(
-                                f"Что-то с репозиториями:\n{e}",
-                                shell.palette.BIRed,
-                                shell.fillers.warning,
-                            )
-
-                        else:
-
-                            shell.print(
-                                "Обоновили код",
-                                shell.palette.Cyan,
-                                shell.fillers.caption,
-                            )
-
-                        # ======================== разобрались с гитом ========================
-
-                else:
-                    # гит не поставился или проект не скачался
-
-                    shell.print(
-                        f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf["git_src"]}",
-                        shell.palette.BIRed,
-                        shell.fillers.warning,
-                    )
-
-                    return
-                    # ======================== смерть, you loose ========================
-            case _:
-                pass
-
-######################## ======================== MAIN ======================== ########################
-if __name__ == "__main__":
-
-    main(sys.argv)
-
-    # pack_from_pyinstaller("_server") # debug
-else:
-    proj_conf: dict[str,str|dict[str,str]]
-    "Прочитанный yaml с параметрами проекта"
-    __author__ : str
-######################## ======================== MAIN END ======================== ########################
+                return
+                # ======================== смерть, you loose ========================
+        case _:
+            pass
 
 ######################## ======================== инициализация инструментов ======================== ########################
 
-def proj_conf_init() -> dict[str, str | dict[str, str]] | None:
+def proj_conf_init() -> dict[str, str | dict[str, str]]:
     "хаваем параметры из ./.pytools_params.yaml"
-    import yaml
+    import yaml  # pyright: ignore[reportMissingModuleSource]
 
     global proj_conf
     global __author__
     
     name_file = ".pytools_params.yaml"
 
-    if not (file_yaml := Path(name_file)).exists():
+    if not (file_yaml := Path(name_file).absolute()).exists():
         # если рядом нет то выше где-то
         file_yaml = Path(f"../{name_file}")
+
+    print(file_yaml)
 
     with open(
         str(file_yaml),
@@ -279,8 +254,9 @@ def proj_conf_init() -> dict[str, str | dict[str, str]] | None:
 
     if proj_conf is not None:
         __author__ = str(proj_conf["__author__"])
+        return proj_conf
 
-    return proj_conf
+    return dict()
 
 class shell:
     "строковые терминальные юниты"
@@ -455,6 +431,8 @@ def search_folder(folder_name: str, search_folder_name: Path) -> Path | None:
 @print_doc_and_result
 def cd_up_get__autor__() -> str:
 
+    proj_conf = proj_conf_init()
+
     if Path().absolute().name != proj_conf["homename"]:
         os.chdir("..")
 
@@ -465,7 +443,7 @@ def cd_up_get__autor__() -> str:
 @print_doc_and_result
 def run_bash(
     command: str | list[str], capture: bool = False
-) -> None | CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Запуск команды в терминале
     Аргументы:
     command: строка или список строк - bash-команда
@@ -491,7 +469,7 @@ def run_bash(
 @print_doc_and_result
 def run_in_venv(
     command: str, venv_dir: Path | str | None = None, capture: bool = False
-) -> None | CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Запуск bash-команды в окружении
     Аргументы:
     command: строка или список строк - bash-команда
@@ -518,7 +496,7 @@ def run_in_venv(
 @print_doc_and_result
 def run_code_in_venv(
     script_str: str, venv_dir: Path | str = Path(".venv"), capture: bool = False
-) -> None | CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Запуск строкового python-скрипта в окружении
     Аргументы:
     script_str: строка - python-код
@@ -539,6 +517,9 @@ def run_code_in_venv(
 def test_mod_exist(module_name: str, venv_dir: Path | None = None) -> bool | None:
     "Проверка наличия модуля..."
 
+    if module_name == "pyyaml":
+        module_name = 'yaml'
+
     imprt_code = f'"import {module_name};print(True)"'
 
     if venv_dir is None:
@@ -546,14 +527,13 @@ def test_mod_exist(module_name: str, venv_dir: Path | None = None) -> bool | Non
     else:
         is_exist = run_code_in_venv(imprt_code, venv_dir, True)
 
-    if is_exist is not None:
+    if is_exist is None:
+        return None
+    else:
         if is_exist.stderr != '':
             shell.print(is_exist.stderr, shell.palette.BIRed, shell.fillers.warning)
 
         return is_exist.stdout.strip() == "True"
-    else:
-        return None
-
 
 @print_doc_and_result
 def sys_install_python3_mod(
@@ -621,7 +601,7 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
 
             return True
 
-        match platform.system():
+        match platform.system().lower():
             # импортируем mod
 
             case "windows":
@@ -721,7 +701,7 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
 def get_git_callbacks():
     "Получить гитовский callback"
 
-    import pygit2 as git
+    import pygit2 as git  # pyright: ignore[reportMissingImports]
 
     # credentials = git.UserPass(
     #     "bb5cb805fbf9f294eec6b30b3ffdceb3400ee1d5", ""
@@ -785,7 +765,7 @@ def print_author_info(
         author_info = __author__
 
     shell.print(author_info, shell.palette.BIWhite, shell.fillers.caption)
-    from qrcode import QRCode
+    from qrcode import QRCode  # pyright: ignore[reportMissingModuleSource]
 
     qr_author_contact = QRCode()
     qr_author_contact.add_data(author_src)
@@ -828,9 +808,9 @@ def run_proc_unitools(proc_name: str, *args, **kwargs):
 
         args_str += f"{name}={i},"
 
-    run_code_in_venv(
-        f'"from tools.unitools import {proc_name}; {proc_name}({args_str.removesuffix(',')})"'
-    )
+    return run_code_in_venv(
+        f'"from tools.unitools import {proc_name}; print({proc_name}({args_str.removesuffix(',')}))"'
+    ).stdout
 
 
 ############ ======================== COMPILE START ======================== ############
@@ -1928,6 +1908,8 @@ def convert_ui(num:str = ""):
     с жесткими, относительными надпапки приложения, ссылками
     на конвертированные и исходные фалйы ui и ресурсов"""
 
+    proj_conf = proj_conf_init()
+
     p = Path()
     relative_path_app_root = p / str(proj_conf[f"modname{num}"])
     "Где приложение"
@@ -2024,4 +2006,17 @@ def gen_url_vsix():
     print(url)
     
 ############ ======================== VSIX END ======================== ############
+
 ######################## ======================== инициализация инструментов END ======================== ########################
+
+######################## ======================== MAIN ======================== ########################
+if __name__ == "__main__":
+
+    main(sys.argv)
+
+    # pack_from_pyinstaller("_server") # debug
+else:
+    proj_conf: dict[str,str|dict[str,str]]
+    "Прочитанный yaml с параметрами проекта"
+    __author__ : str
+######################## ======================== MAIN END ======================== ########################
