@@ -1,7 +1,7 @@
-#!/bin/python
+#!/bin/python3
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "0.5"
+__version__ = "1.0.0"
 
 ## суповой набор
 import os
@@ -11,15 +11,15 @@ from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
 
-
 def main(args:list[str]):
 
     # ======================== переменные (ENV так сказать) ========================
 
     self_name = __file__
     venv_name = ".venv"
-
-    venv_dir = Path(venv_name)
+    
+    if (venv_dir := search_folder(venv_name, Path('.').absolute().parent)) is None:
+        venv_dir = Path(venv_name)
 
     if len(args) == 1:
         # если не дали аргументы
@@ -29,6 +29,8 @@ def main(args:list[str]):
         # ставим читалку
         return run_in_venv(f"python {self_name} invienv", venv_dir)
         # пускаем себя
+        # return main([args[0], 'invienv'])
+        # # пускаем себя debug
 
     proj_conf = proj_conf_init()
     # Читаем yaml с параметрами проекта
@@ -46,7 +48,7 @@ def main(args:list[str]):
 
     __author__ = proj_conf["__author__"]
 
-    home_name = str(proj_conf["homename"])
+    home_name: str = proj_conf["homename"]  # pyright: ignore[reportAssignmentType]
 
     # ======================== старт ========================
 
@@ -54,6 +56,7 @@ def main(args:list[str]):
         # берём аргумент командной строки
 
         case "invienv":
+            # сделали venv / нашли
 
             shell.print(
                 f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору:\n{__author__}""",
@@ -96,15 +99,21 @@ def main(args:list[str]):
                 return run_in_venv(f"python {self_name} invienv", venv_dir)
                 # перезапуск в новом окружении
 
-            pip_install_requiments(Path("tools/requirements.txt"))
-            # мои реки ! нужно как-то стабилизировать путь к tools
+                # return main([args[0], 'invienv'])
+                # # пускаем себя debug
+
+            tools_dir = Path(__file__).absolute().parent
+
+            pip_install_requiments(tools_dir / "requiments.txt")
+            # мои реки
             pip_install_requiments()
             # проекта реки
             # ======================== разобрались с существованием окружения ========================
 
             # дальше 01
-            script01 = rf'"{list(home_dir.glob("tools/01_*"))[0].absolute()}"'
-            # поиск ! нужно как-то стабилизировать путь к tools
+            script01 = rf'"{list(home_dir.glob(f"{str(tools_dir)}/01_*"))[0].absolute()}"'
+            # поиск
+
             shell.print(
                 f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
                 shell.palette.BGreen,
@@ -165,56 +174,56 @@ def main(args:list[str]):
 
                     # ======================== поставили всё ========================
 
-                else:
-                    # если гит нашёл репоз
+                # else:
+                    # # если гит нашёл репоз
 
-                    os.chdir(repos)
-                    # перешли в корень проекта
+                    # os.chdir(repos)
+                    # # перешли в корень проекта
 
-                    repos = git.Repository(Path('.'))
+                    # repos = git.Repository(Path('.'))
 
-                    shell.print(
-                        "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
-                    )
+                    # shell.print(
+                    #     "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
+                    # )
 
-                    try:
+                    # try:
 
-                        shell.print(
-                            "Сейчас будет качаться",
-                            shell.palette.Green,
-                            shell.fillers.caption,
-                        )
+                    #     shell.print(
+                    #         "Сейчас будет качаться",
+                    #         shell.palette.Green,
+                    #         shell.fillers.caption,
+                    #     )
 
-                        _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+                    #     _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
 
-                        repos.merge(
-                            repos.lookup_reference(
-                                "refs/remotes/origin/master"
-                            ).target,
-                            git.enums.MergeFavor.THEIRS,
-                        )
-                        # это git pull если что XD
+                    #     repos.merge(
+                    #         repos.lookup_reference(
+                    #             "refs/remotes/origin/master"
+                    #         ).target,
+                    #         git.enums.MergeFavor.THEIRS,
+                    #     )
+                    #     # это git pull если что XD
 
-                    except Exception as e:
+                    # except Exception as e:
 
-                        shell.print(
-                            f"Что-то с репозиториями:\n{e}",
-                            shell.palette.BIRed,
-                            shell.fillers.warning,
-                        )
+                    #     shell.print(
+                    #         f"Что-то с репозиториями:\n{e}",
+                    #         shell.palette.BIRed,
+                    #         shell.fillers.warning,
+                    #     )
 
-                    else:
+                    # else:
 
-                        shell.print(
-                            "Обоновили код",
-                            shell.palette.Cyan,
-                            shell.fillers.caption,
-                        )
+                    #     shell.print(
+                    #         "Обоновили код",
+                    #         shell.palette.Cyan,
+                    #         shell.fillers.caption,
+                    #     )
 
-                    # ======================== разобрались с гитом ========================
+                # ======================== разобрались с гитом ========================
 
             else:
-                # гит не поставился или проект не скачался
+                # гит не поставился  проект не скачался
 
                 shell.print(
                     f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf['git_src']}",
@@ -229,34 +238,44 @@ def main(args:list[str]):
 
 ######################## ======================== инициализация инструментов ======================== ########################
 
-def proj_conf_init() -> dict[str, str | dict[str, str]]:
-    "хаваем параметры из ./.pytools_params.yaml"
-    import yaml  # pyright: ignore[reportMissingModuleSource]
+def proj_conf_init():
+    """ Инициализация конфигурации проекта
+    хаваем параметры из ./.pytools_params.yaml"""
 
     global proj_conf
-    global __author__
-    
-    name_file = ".pytools_params.yaml"
 
-    if not (file_yaml := Path(name_file).absolute()).exists():
-        # если рядом нет то выше где-то
-        file_yaml = Path(f"../{name_file}")
+    if globals().get('proj_conf', None) is None:
+        # если proj_conf нет
 
-    print(file_yaml)
+        name_file = ".pytools_params.yaml"
 
-    with open(
-        str(file_yaml),
-        "r",
-        encoding="utf-8",
-    ) as file:
-        # грузим в proj
-        proj_conf = yaml.safe_load(file)  # pyright: ignore[reportAny]
+        if not (file_yaml := Path(name_file).absolute()).exists():
+            # если рядом нет то выше где-то
+            if not (file_yaml := Path(f"../{name_file}").absolute()).exists():
+                # даже выше нету
+                proj_conf = {}
+                return proj_conf
 
-    if proj_conf is not None:
-        __author__ = str(proj_conf["__author__"])
-        return proj_conf
+        shell.print(f'Обнаружена конфигурация проекта: {file_yaml}', shell.palette.Yellow, shell.fillers.caption)
 
-    return dict()
+        import yaml  # pyright: ignore[reportMissingModuleSource]
+
+        with open(
+            str(file_yaml),
+            "r",
+            encoding="utf-8",
+        ) as file:
+            # грузим в proj
+            proj_conf = yaml.safe_load(file)  # pyright: ignore[reportAny]
+
+        if proj_conf is None:
+            proj_conf = {}
+        else:
+            global __author__
+            __author__ = str(proj_conf["__author__"])
+        
+    return proj_conf
+        
 
 class shell:
     "строковые терминальные юниты"
@@ -406,12 +425,11 @@ def print_doc_and_result(func):
 
     return print_doc_and_result_wrapper
 
-
 @print_doc_and_result
 def set_ver_mod():
     "замена версии модуля"
 
-    proj_conf = proj_conf_init()
+    proj_conf_init()
 
     do_switch_term(
         f"{proj_conf[f'modname']}/__init__.py",
@@ -419,29 +437,15 @@ def set_ver_mod():
         f'__version__ = "{proj_conf[f"version"]}"',
     )
 
-
 @print_doc_and_result
-def search_folder(folder_name: str, search_folder_name: Path) -> Path | None:
+def search_folder(folder_name: str, search_dir: Path | str) -> Path | None:
     "Рекурсивный поиск папки..."
 
-    finded = list(Path(search_folder_name).glob(folder_name))
+    finded = list(Path(search_dir).glob(folder_name))
     if len(finded) > 0:
         return finded[0]
     else:
         return None
-
-
-@print_doc_and_result
-def cd_up_get__autor__() -> str:
-
-    proj_conf = proj_conf_init()
-
-    if Path().absolute().name != proj_conf["homename"]:
-        os.chdir("..")
-
-    global __author__
-    return __author__
-
 
 @print_doc_and_result
 def run_bash(
@@ -575,7 +579,6 @@ def pip_install_mod(
 
     return test_mod_exist(mod_name, venv_dir)
 
-
 @print_doc_and_result
 def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
     "Устанавливается (пытается) модуль python3"
@@ -672,7 +675,6 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
 
                             return False
 
-
 @print_doc_and_result
 def create_venv(venv_folder: Path = Path(".venv")) -> bool:
     """Создание venv"""
@@ -700,7 +702,6 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
 
             return False
 
-
 def get_git_callbacks():
     "Получить гитовский callback"
 
@@ -714,7 +715,6 @@ def get_git_callbacks():
     # Отключаем SSL (небезопасно!)
 
     return callbacks_with_no_tls
-
 
 @print_doc_and_result
 def pip_install_requiments(
@@ -731,7 +731,6 @@ def pip_install_requiments(
     )
 
     print(shell.palette.NC)
-
 
 @print_doc_and_result
 def rmdir_r(del_dir: Path):
@@ -750,30 +749,25 @@ def rmdir_r(del_dir: Path):
     elif del_dir.is_dir():
         del_dir.rmdir()
 
-
 def print_author_info(
     author_info: str | None = None, author_src: str | None = None
 ):
     "Напечатать всё контактики"
 
-    proj_conf_init()
-    # инит
-
-    global proj_conf
-    global __author__
-
+    proj_conf = proj_conf_init()
+    
     if author_src is None:
         author_src = str(proj_conf["author_src"])
     if author_info is None:
-        author_info = __author__
+        author_info = str(proj_conf["__author__"])
 
     shell.print(author_info, shell.palette.BIWhite, shell.fillers.caption)
+
     from qrcode import QRCode  # pyright: ignore[reportMissingModuleSource]
 
     qr_author_contact = QRCode()
     qr_author_contact.add_data(author_src)
     qr_author_contact.print_ascii()
-
 
 @print_doc_and_result
 def run_capture(command: str | list[str]) -> CompletedProcess[str]:
@@ -785,15 +779,23 @@ def run_capture(command: str | list[str]) -> CompletedProcess[str]:
         text=True,
     )
 
-
 @print_doc_and_result
-def run_proc_unitools(proc_name: str, capture: bool = False, *args, **kwargs):
-    "Запуск процедуры из unitools в ../.venv"
+def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
+    """Запуск процедуры из unitools в ../.venv
+    Здесь буду считать что уже есть .venv и мы во внутренней папке."""
+
+    proj_conf = proj_conf_init()
+
+    for i in range(3):
+        # ладно 3 раза повторим, т.е. до 3-х папок вглубь
+        if Path().absolute().name != proj_conf["homename"]:
+            # если мы не прям в коре по скрипту запустили, то идём выше
+            os.chdir("..")
 
     args_str = ""
     "строка аргументов"
-
-    for i in args:
+    
+    for i in args[1:]:
 
         if type(i) is str:
             # если аргумент - строка
@@ -813,8 +815,12 @@ def run_proc_unitools(proc_name: str, capture: bool = False, *args, **kwargs):
 
     args_str = args_str.removesuffix(',')
 
+    my_modname = dir_to_modname(__file__)
+
+    _ = run_code_in_venv(f'"from {my_modname} import print_author_info; print_author_info()"')
+
     func_stdout =  run_code_in_venv(
-        f'"from tools.unitools import {proc_name}; print({proc_name}({args_str}))"',
+        f'"from {my_modname} import {proc_name}; print({proc_name}({args_str}))"',
         capture=capture
     ).stdout
 
@@ -1870,9 +1876,23 @@ def do_switch_term(filename:str, search_term:str, switch_term:str, max_area:int=
     else:
         shell.print(f"Не изменён файл {filename}", shell.palette.IBlue)
 
+def dir_to_modname(moddir:str|Path) -> str:
+    "Превратить путь к модулю в питоновский импорт"
+
+    p = Path().absolute()
+
+    try:
+        moddir: str= str(Path(moddir).relative_to(p))
+        # делаем путь относительным к нам
+    except ValueError:
+        shell.print(f"Тут, оказывается папочка неудобно расположена\nНадо чтобы {__file__} лежал где-то в {p}",shell.palette.BIRed,shell.fillers.warning)
+        return None  # pyright: ignore[reportReturnType]
+
+    # отрываем .py и заменяем все / и \ на точки
+    return (moddir[: moddir.rindex(".")]).replace("/", ".").replace("\\", ".")
 
 def convert_ui_to(
-    relative_full_name_ui:str, relative_full_name_ui_py:str, relative_full_name_rc_py:str
+    relative_full_name_ui:str, relative_full_name_ui_py:str, name_rc_py:str
 ):
     """Конвертация через pyside6-uic и изменение ссылки импорта на ресурсы
 
@@ -1897,16 +1917,7 @@ def convert_ui_to(
     )
 
     search_term = "import resources_rc"
-    switch_term = (
-        (
-            "import "
-            + str(relative_full_name_rc_py)[
-                : (str(relative_full_name_rc_py).rindex("."))
-            ]
-        )
-        .replace("/", ".")
-        .replace("\\", ".")
-    )
+    switch_term = f"from . import {name_rc_py}"
 
     do_switch_term(relative_full_name_ui_py, search_term, switch_term)
 
@@ -1918,12 +1929,14 @@ def convert_ui():
 
     proj_conf = proj_conf_init()
 
-    p = Path()
-    relative_path_app_root = p / str(proj_conf[f"modname"])
+    p = Path().absolute()
+    relative_path_app_root = next(p.rglob(proj_conf[f"modname"]))  # pyright: ignore[reportArgumentType]
     "Где приложение"
-    relative_full_name_qrc = p / "ui" / "resources.qrc"
+    relative_full_name_qrc = next(p.rglob("resources.qrc"))
     "Где ресурсы"
-    relative_full_name_rc_py = str(relative_path_app_root / "resources_rc.py")
+    name_rc_py = "resources_rc.py"
+    'Какие ресурсы'
+    relative_full_name_rc_py = str(relative_path_app_root / name_rc_py)
     "Куда ресурсы"
 
     pyside6_rcc(relative_full_name_qrc, relative_full_name_rc_py)
@@ -1948,7 +1961,7 @@ def convert_ui():
         shell.print(f"Numero di un fascicolo |{files_num:2}| ", shell.palette.BIWhite)
         # пишем номер файла
 
-        convert_ui_to(f"ui/{ui}", ui_py, relative_full_name_rc_py)
+        convert_ui_to(f"ui/{ui}", ui_py, name_rc_py)
         # конвертируем ui, меняем проклятую строку
 
         files_num += 1
