@@ -104,14 +104,14 @@ def main(args:list[str]):
 
             tools_dir = Path(__file__).absolute().parent
 
-            pip_install_requiments(tools_dir / "requiments.txt")
+            pip_install_requiments(next(tools_dir.rglob("requirements.txt")).absolute())
             # мои реки
             pip_install_requiments()
             # проекта реки
             # ======================== разобрались с существованием окружения ========================
 
             # дальше 01
-            script01 = rf'"{list(home_dir.glob(f"{str(tools_dir)}/01_*"))[0].absolute()}"'
+            script01 = rf'"{next(tools_dir.rglob("_01_*")).absolute()}"'
             # поиск
 
             shell.print(
@@ -1882,7 +1882,7 @@ def dir_to_modname(moddir:str|Path) -> str:
     p = Path().absolute()
 
     try:
-        moddir: str= str(Path(moddir).relative_to(p))
+        moddir: str= str(Path(moddir).absolute().relative_to(p))
         # делаем путь относительным к нам
     except ValueError:
         shell.print(f"Тут, оказывается папочка неудобно расположена\nНадо чтобы {__file__} лежал где-то в {p}",shell.palette.BIRed,shell.fillers.warning)
@@ -1917,7 +1917,7 @@ def convert_ui_to(
     )
 
     search_term = "import resources_rc"
-    switch_term = f"from . import {name_rc_py}"
+    switch_term = f"from . import {dir_to_modname(name_rc_py)}"
 
     do_switch_term(relative_full_name_ui_py, search_term, switch_term)
 
