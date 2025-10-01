@@ -1932,20 +1932,20 @@ def convert_ui():
     p = Path().absolute()
     relative_path_app_root = next(p.rglob(proj_conf[f"modname"]))  # pyright: ignore[reportArgumentType]
     "Где приложение"
-    relative_full_name_qrc = next(p.rglob("resources.qrc"))
+    relative_full_path_qrc = next(p.rglob("resources.qrc"))
     "Где ресурсы"
     name_rc_py = "resources_rc.py"
     'Какие ресурсы'
     relative_full_name_rc_py = str(relative_path_app_root / name_rc_py)
     "Куда ресурсы"
 
-    pyside6_rcc(relative_full_name_qrc, relative_full_name_rc_py)
+    pyside6_rcc(relative_full_path_qrc, relative_full_name_rc_py)
 
     # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
     file_dict: str | dict[str, str]= proj_conf[f"convert_ui"]
 
-    if type(file_dict) is not dict[str,str]:
+    if type(file_dict) is not dict:
         # если там просто строка, то конвертировать нечего (точнее некуда)
         return
 
