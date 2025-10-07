@@ -16,10 +16,12 @@ def main(args: list[str]):
 
     # ======================== переменные (ENV так сказать) ========================
 
-    self_name = __file__
+    self = Path(args[0]).absolute()
     venv_name = ".venv"
+    pseudo_home = self.parent.parent
 
-    if (venv_dir := search_folder(venv_name, Path(".").absolute().parent)) is None:
+    if (venv_dir := next(pseudo_home.rglob(venv_name), None)) is None:
+        # если не нашли папку .venv
         venv_dir = Path(venv_name)
 
     if len(args) == 1:
@@ -28,7 +30,7 @@ def main(args: list[str]):
         # Сразу создаём окружение
         _ = install_mod("pyyaml", venv_dir)
         # ставим читалку
-        return run_in_venv(f"python {self_name} invienv", venv_dir)
+        return run_in_venv(f"python {self} invienv", venv_dir)
         # пускаем себя
         # return main([args[0], 'invienv'])
         # # пускаем себя debug
@@ -65,7 +67,7 @@ def main(args: list[str]):
                 shell.fillers.caption,
             )
 
-            if home_dir := search_folder(home_name, Path().absolute().parent):
+            if home_dir := next(pseudo_home.parent.rglob(home_name), None):
                 # ======================== скачано ========================
 
                 shell.print(
@@ -87,21 +89,14 @@ def main(args: list[str]):
                     shell.fillers.caption,
                 )
 
-            _ = create_venv(venv_dir)
+            # _ = create_venv(venv_dir)
             # создаём venv если нет
 
             if home_dir is None:
                 # дома нет
 
-                _ = run_in_venv(f"python {self_name} download", venv_dir)
-                # пуск download: загружаем проект, переходим в него
-                home_dir = Path(".")
-
-                return run_in_venv(f"python {self_name} invienv", venv_dir)
-                # перезапуск в новом окружении
-
-                # return main([args[0], 'invienv'])
-                # # пускаем себя debug
+                return run_in_venv(f"python {self} download", venv_dir)
+                # пуск download: загружаем проект
 
             tools_dir = Path(__file__).absolute().parent
 
@@ -121,7 +116,7 @@ def main(args: list[str]):
                 shell.fillers.caption,
             )
 
-            _ = run_in_venv(f"python {script01}", venv_dir)
+            return run_in_venv(f"python {script01}", venv_dir)
             # пуск 01
 
         case "download":
@@ -132,7 +127,7 @@ def main(args: list[str]):
                 # установка модуля pygit2
                 import pygit2 as git  # pyright: ignore[reportMissingImports]
 
-                if (repos := git.discover_repository(home_name)) is None:
+                if git.discover_repository(home_name) is None:
                     # если гит не нашёл репоз
 
                     homedir = Path(home_name)
@@ -170,8 +165,13 @@ def main(args: list[str]):
                     os.chdir(homedir)
                     # перешли в корень проекта
 
-                    venv_dir = venv_dir.replace(Path(venv_name))
-                    # переместили .venv домой
+                    rmdir_r(venv_dir)
+                    # почистили .venv
+
+                    return run_bash(
+                        f"python {next(Path().rglob('_00_*'), self)}",
+                    )
+                    # перезапуск в новом окружении
 
                     # ======================== поставили всё ========================
 
@@ -234,7 +234,9 @@ def main(args: list[str]):
 
                 return
                 # ======================== смерть, you loose ========================
+
         case _:
+
             pass
 
 
@@ -446,17 +448,6 @@ def set_ver_mod():
         "__version__",
         f'__version__ = "{proj_conf[f"version"]}"',
     )
-
-
-@print_doc_and_result
-def search_folder(folder_name: str, search_dir: Path | str) -> Path | None:
-    "Рекурсивный поиск папки..."
-
-    finded = list(Path(search_dir).glob(folder_name))
-    if len(finded) > 0:
-        return finded[0]
-    else:
-        return None
 
 
 @print_doc_and_result
@@ -759,10 +750,10 @@ def rmdir_r(del_dir: Path):
 
     for root, dirs, files in del_dir.walk(False):
 
+        for dir in dirs:
+            rmdir_r(Path(root / dir))
         for file in files:
             (root / file).unlink(True)
-        for dir in dirs:
-            (root / dir).rmdir()
 
     if del_dir.is_file():
         del_dir.unlink(True)
