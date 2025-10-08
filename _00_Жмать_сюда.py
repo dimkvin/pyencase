@@ -98,16 +98,11 @@ def main(args: list[str]):
                 return run_in_venv(f"python {self} download", venv_dir)
                 # пуск download: загружаем проект
 
-            tools_dir = Path(__file__).absolute().parent
-
-            pip_install_requiments(next(tools_dir.rglob("requirements.txt")).absolute())
-            # мои реки
-            pip_install_requiments()
-            # проекта реки
             # ======================== разобрались с существованием окружения ========================
-
             # дальше 01
-            script01 = rf'"{next(tools_dir.rglob("_01_*")).absolute()}"'
+            script01 = (
+                rf'"{next(Path(args[0]).absolute().parent.rglob("_01_*")).absolute()}"'
+            )
             # поиск
 
             shell.print(
@@ -827,7 +822,7 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
 
     args_str = args_str.removesuffix(",")
 
-    my_modname = dir_to_modname(__file__)
+    my_modname = dir_to_modname(args[0])
 
     _ = run_code_in_venv(
         f'"from {my_modname} import print_author_info; print_author_info()"'
@@ -855,7 +850,7 @@ def pack_from_pyinstaller():
         convert_ui()
         # обновляем ui
 
-    icon_path = str(Path("./ui/resources/icon.ico").absolute())
+    icon_path = str(Path(proj_conf["icon"]).absolute())
     "Путь к иконке"
     module = str(proj_conf["modname"])
     add_data = str(Path(module).absolute()) + f":./{module}"
@@ -872,7 +867,7 @@ def pack_from_pyinstaller():
         "--windowed",
         f"--icon={icon_path}",
         f"-n={proj_conf[f'homename']}_{proj_conf[f'version']}."
-        + ("bin" if platform.system() == "Linux" else "exe"),
+        + ("bin" if platform.system().lower() == "linux" else "exe"),
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -1804,8 +1799,13 @@ def upgrade_and_pack():
 
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
-    pip_install_requiments()
     # псевдо опасная операция, обновляем пакеты
+    pip_install_requiments(
+        next(Path(sys.argv[0]).absolute().parent.rglob("requirements.txt")).absolute()
+    )
+    # мои реки
+    pip_install_requiments()
+    # проекта реки
 
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
 
@@ -1900,7 +1900,7 @@ def dir_to_modname(moddir: str | Path) -> str:
         # делаем путь относительным к нам
     except ValueError:
         shell.print(
-            f"Тут, оказывается папочка неудобно расположена\nНадо чтобы {__file__} лежал где-то в {p}",
+            f"Тут, оказывается папочка неудобно расположена\nНадо чтобы {moddir} лежал где-то в {p}",
             shell.palette.BIRed,
             shell.fillers.warning,
         )
