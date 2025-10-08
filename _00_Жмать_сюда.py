@@ -142,7 +142,7 @@ def main(args: list[str]):
                         shell.fillers.caption,
                     )
 
-                    _ = git.clone_repository(
+                    git.clone_repository(
                         str(proj_conf["git_src"]),
                         home_name,
                         callbacks=get_git_callbacks(),
@@ -715,7 +715,7 @@ def get_git_callbacks():
     import pygit2 as git  # pyright: ignore[reportMissingImports]
 
     # credentials = git.UserPass(
-    #     "bb5cb805fbf9f294eec6b30b3ffdceb3400ee1d5", ""
+    #     "", ""
     # )  # Пароль не нужен, если используется токен
     callbacks_with_no_tls = git.RemoteCallbacks()  # credentials=credentials)
     callbacks_with_no_tls.certificate_check = (
