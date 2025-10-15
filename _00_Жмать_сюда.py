@@ -822,7 +822,7 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
 
     args_str = args_str.removesuffix(",")
 
-    my_modname = dir_to_modname(args[0])
+    my_modname = dir_to_modname(__file__)   # заменить на sys.argv[0] при сворачивании в 1 прогу
 
     _ = run_code_in_venv(
         f'"from {my_modname} import print_author_info; print_author_info()"'
