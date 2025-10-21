@@ -1,4 +1,4 @@
-#!/bin/python3
+#!/bin/python
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
 __version__ = "1.0.0"
@@ -1954,7 +1954,7 @@ def convert_ui():
     proj_conf = proj_conf_init()
 
     p = Path().absolute()
-    relative_path_app_root = next(p.rglob(proj_conf[f"modname"]))
+    relative_path_app_root = next(p.rglob(proj_conf["modname"]))
     "Где приложение"
     relative_full_path_qrc = next(p.rglob("resources.qrc"))
     "Где ресурсы"
@@ -1967,11 +1967,11 @@ def convert_ui():
 
     # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
-    file_dict: str | dict[str, str] = proj_conf[f"convert_ui"]
+    file_dict: str | dict[str, str] = proj_conf["convert_ui"]
 
     if type(file_dict) is not dict:
         shell.print(
-            f"Нет ui?",
+            "Нет ui?",
             shell.palette.On_IGreen,
         )
         # если там просто строка, то конвертировать нечего (точнее некуда)
