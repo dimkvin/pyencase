@@ -1838,8 +1838,7 @@ def upgrade_and_pack():
 
 @print_doc_and_result
 def pyside6_rcc(
-    relative_full_name_qrc: Path | str, relative_full_name_rc_py: Path | str
-):
+    relative_full_name_qrc: Path, relative_full_name_rc_py: Path):
     """Запуск pyside6-rcc
 
     relative_full_name_qrc - входной .qrc файл
@@ -1960,7 +1959,7 @@ def convert_ui():
     "Где ресурсы"
     name_rc_py = "resources_rc.py"
     "Какие ресурсы"
-    relative_full_name_rc_py = relative_path_app_root.name + "/" + name_rc_py
+    relative_full_name_rc_py = relative_path_app_root / name_rc_py
     "Куда ресурсы"
 
     pyside6_rcc(relative_full_path_qrc, relative_full_name_rc_py)
