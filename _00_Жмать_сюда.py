@@ -16,7 +16,7 @@ def main(args: list[str]):
 
     # ======================== переменные (ENV так сказать) ========================
 
-    self = Path(args[0]).absolute()
+    self = Path(__file__).absolute()
     venv_name = ".venv"
     pseudo_home = self.parent.parent
 
@@ -32,7 +32,7 @@ def main(args: list[str]):
         # ставим читалку
         return run_in_venv(f"python {self} invienv", venv_dir)
         # пускаем себя
-        # return main([args[0], 'invienv'])
+        # return main([__file__, 'invienv'])
         # # пускаем себя debug
 
     proj_conf = proj_conf_init()
@@ -101,7 +101,7 @@ def main(args: list[str]):
             # ======================== разобрались с существованием окружения ========================
             # дальше 01
             script01 = (
-                rf'"{next(Path(args[0]).absolute().parent.rglob("_01_*")).absolute()}"'
+                rf'"{next(Path(__file__).absolute().parent.rglob("_01_*")).absolute()}"'
             )
             # поиск
 
@@ -1801,8 +1801,9 @@ def upgrade_and_pack():
 
     # псевдо опасная операция, обновляем пакеты
     pip_install_requiments(
-        next(Path(sys.argv[0]).absolute().parent.rglob("requirements.txt")).absolute()
+        a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
     )
+    print(f"найденый req = {a}")
     # мои реки
     pip_install_requiments()
     # проекта реки
