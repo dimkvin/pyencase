@@ -2,32 +2,34 @@
 # Пример параметрического файла params.yaml для настройки окружения
 # Следует создать .pytools_params.yaml рядом (ч.о. в том же каталоге) с папкой pytools по этому образцу
 
-git_src: 'https://git.valcom.ru:3000/DimeLight/MOSControl.git'
+git_url: 'https://git.ru:3321/user/repo.git'
  # расположение репозитория исходников
+
+git_token: "123"
+ # токен для доступа
 
 __author__: |
   Дмитрий (@DimeLight)
   mail: <dimkvin@ya.ru>
   telegram: @DimeLight
-# просто питоновская строчка подписи автора
+ # просто питоновская строчка подписи автора
 
 author_src: 'https://t.me/DimeLight'
  # модуль qr будет отображать эту ссылку
 
 version: '1.0.0'
-  # версия программы
+ # версия программы
 
 icon: 'resources/icon.ico'
-  # иконка программы
+ # иконка программы
 
 homename: 'MOSControl'
-  # корневая папка проекта
+ # корневая папка проекта
 
 modname: 'moscontrol'
-  # папка модуля python, предполагается что находится в папке проекта
+ # папка модуля python, предполагается что находится в папке проекта
 
 convert_ui:
-  # словарь {ui:dest_ui}, инструмент будет брать <ui> из папки <homename>/ui и конвертировать его в <dest_ui>
   MOSControl.ui: "moscontrol/ui_moscontrol.py"
   CheckButtons.ui: "moscontrol/modules/checkbuttons/ui_checkbuttons.py"
   CheckCOM.ui: "moscontrol/modules/checkcom/ui_checkcom.py"
@@ -35,3 +37,4 @@ convert_ui:
   LogsBox.ui: "moscontrol/modules/checkcom/ui_logsbox.py"
   InetViev.ui: "moscontrol/modules/checkinet/ui_inetviev.py"
   CheckInet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
+ # словарь {ui:dest_ui}, инструмент будет брать <ui> из папки <homename>/ui и конвертировать его в <dest_ui>

@@ -51,7 +51,7 @@ def main(args: list[str]):
 
     __author__ = proj_conf["__author__"]
 
-    home_name: str = proj_conf["homename"]  # pyright: ignore[reportAssignmentType]
+    home_name: str = proj_conf["homename"]
 
     # ======================== старт ========================
 
@@ -120,7 +120,7 @@ def main(args: list[str]):
 
             if install_mod("pygit2", Path(".venv")):
                 # установка модуля pygit2
-                import pygit2 as git  # pyright: ignore[reportMissingImports]
+                import pygit2 as git
 
                 if git.discover_repository(home_name) is None:
                     # если гит не нашёл репоз
@@ -129,7 +129,7 @@ def main(args: list[str]):
 
                     if homedir.exists():
                         # делитим папку
-                        homedir.rmdir()
+                        rmdir_r(homedir)
 
                     shell.print(
                         "Сейчас будет качаться, оно не зависло, просто долго качает...",
@@ -138,10 +138,14 @@ def main(args: list[str]):
                     )
 
                     git.clone_repository(
-                        str(proj_conf["git_src"]),
+                        proj_conf["git_url"],
                         home_name,
-                        callbacks=get_git_callbacks(),
+                        callbacks=get_git_callbacks(proj_conf["git_token"]),
                         depth=1,
+                    ).submodules.update(
+                        init=True,
+                        callbacks=get_git_callbacks(proj_conf["git_token"]),
+                        depth=1
                     )
 
                     shell.print(
@@ -157,11 +161,11 @@ def main(args: list[str]):
                     )
                     # корень проекта теперь есть :)
 
+                    # rmdir_r(venv_dir)
+                    # почистили .venv # UPD сами почистят
+
                     os.chdir(homedir)
                     # перешли в корень проекта
-
-                    rmdir_r(venv_dir)
-                    # почистили .venv
 
                     return run_bash(
                         f"python {next(Path().rglob('_00_*'), self)}",
@@ -222,7 +226,7 @@ def main(args: list[str]):
                 # гит не поставился  проект не скачался
 
                 shell.print(
-                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf['git_src']}",
+                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf['git_url']}",
                     shell.palette.BIRed,
                     shell.fillers.warning,
                 )
@@ -439,9 +443,9 @@ def set_ver_mod():
     proj_conf_init()
 
     do_switch_term(
-        f"{proj_conf[f'modname']}/__init__.py",
+        f"{proj_conf['modname']}/__init__.py",
         "__version__",
-        f'__version__ = "{proj_conf[f"version"]}"',
+        f'__version__ = "{proj_conf["version"]}"',
     )
 
 
@@ -704,18 +708,16 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
             return False
 
 
-def get_git_callbacks():
+def get_git_callbacks(token):
     "Получить гитовский callback"
 
-    import pygit2 as git  # pyright: ignore[reportMissingImports]
+    import pygit2 as git
 
-    # credentials = git.UserPass(
-    #     "", ""
-    # )  # Пароль не нужен, если используется токен
-    callbacks_with_no_tls = git.RemoteCallbacks()  # credentials=credentials)
-    callbacks_with_no_tls.certificate_check = (
-        lambda *_: True
-    )  # pyright: ignore[reportAttributeAccessIssue]
+    credentials = git.UserPass(
+         token, token
+    )  # Пароль не нужен, если используется токен
+    callbacks_with_no_tls = git.RemoteCallbacks(credentials=credentials)
+    callbacks_with_no_tls.certificate_check = lambda *_: True
     # Отключаем SSL (небезопасно!)
 
     return callbacks_with_no_tls
@@ -866,7 +868,7 @@ def pack_from_pyinstaller():
         "-F",  # --onefile
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={proj_conf[f'homename']}_{proj_conf[f'version']}."
+        f"-n={proj_conf['homename']}_{proj_conf['version']}."
         + ("bin" if platform.system().lower() == "linux" else "exe"),
         "--clean",
         "--optimize=2",
