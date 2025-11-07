@@ -1849,6 +1849,8 @@ def pyside6_rcc(
     """
 
     command = [
+        "python",
+        "-m",
         "pyside6-rcc",
         str(relative_full_name_qrc),
         "-o",
