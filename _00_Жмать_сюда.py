@@ -13,7 +13,6 @@ from subprocess import CompletedProcess, run
 
 
 def main(args: list[str]):
-
     # ======================== переменные (ENV так сказать) ========================
 
     self = Path(__file__).absolute()
@@ -115,7 +114,6 @@ def main(args: list[str]):
             # пуск 01
 
         case "download":
-
             # ======================== загрузка проекта с гита ========================
 
             if install_mod("pygit2", Path(".venv")):
@@ -145,7 +143,7 @@ def main(args: list[str]):
                     ).submodules.update(
                         init=True,
                         callbacks=get_git_callbacks(proj_conf["git_token"]),
-                        depth=1
+                        depth=1,
                     )
 
                     shell.print(
@@ -235,7 +233,6 @@ def main(args: list[str]):
                 # ======================== смерть, you loose ========================
 
         case _:
-
             pass
 
 
@@ -378,7 +375,6 @@ def print_doc_and_result(func):
     """Декоратор, печатающий __doc__ и bool результат"""
 
     def print_doc_and_result_wrapper(*args, **kwargs):
-
         global _print_doc_and_result_tabs
 
         if func.__doc__ is not None:
@@ -406,7 +402,6 @@ def print_doc_and_result(func):
                 )
 
             case CompletedProcess() if result.stdout is not None:
-
                 command = (
                     result.args
                     if type(result.args) is str
@@ -415,7 +410,9 @@ def print_doc_and_result(func):
                 ret_code_color = (
                     shell.palette.BIGreen
                     if result.returncode < 1
-                    else None if result.returncode > 1 else shell.palette.BIRed
+                    else None
+                    if result.returncode > 1
+                    else shell.palette.BIRed
                 )
                 comm_colr = shell.palette.BIPurple
                 txt_colr = shell.palette.IBlue
@@ -490,7 +487,7 @@ def run_in_venv(
         venv_dir = ".venv"
 
     if platform.system().lower() == "linux":
-        source_name = f'source {str(Path(venv_dir).absolute() / "bin" / "activate")}'
+        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')}"
     else:
         source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
 
@@ -571,11 +568,9 @@ def pip_install_mod(
     # print(shell.palette.BBlack)
 
     if venv_dir is None:
-
         run_bash(cmd)
 
     else:
-
         run_in_venv(cmd, venv_dir)
 
     # print(shell.palette.NC)
@@ -599,7 +594,6 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
         return True
 
     else:
-
         shell.print(
             f"Не получилось найти python модуль {mod_name}",
             shell.palette.On_Red,
@@ -615,7 +609,6 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
             # импортируем mod
 
             case "windows":
-
                 if pip_install_mod(mod_name):
                     shell.print(
                         f"Теперь python окружение вашей системы загрязнено ещё и модулем {mod_name} 🎆",
@@ -640,9 +633,7 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
                 # на линуксе можно установить
 
                 match platform.freedesktop_os_release()["ID"]:
-
                     case "redos":
-
                         if sys_install_python3_mod(
                             "dnf",
                             mod_name,
@@ -653,7 +644,6 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
                             return True
 
                         else:
-
                             shell.print(
                                 f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo dnf install python3-{mod_name}""",
                                 shell.palette.BIRed,
@@ -663,14 +653,12 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
                             return False
 
                     case "debian" | "ubuntu" | _:
-
                         if sys_install_python3_mod("apt-get", mod_name, venv_dir):
                             # ставим в систему
 
                             return True
 
                         else:
-
                             shell.print(
                                 f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo apt install python3-{mod_name}""",
                                 shell.palette.BIRed,
@@ -685,18 +673,15 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
     """Создание venv"""
 
     if venv_folder.exists():
-
         shell.print("venv уже существует", shell.palette.Yellow, shell.fillers.caption)
 
         return True
 
     else:
-
         venv_folder.mkdir()
         # создаём
 
         if install_mod("venv"):
-
             import venv
 
             venv.create(venv_folder, with_pip=True, clear=True)
@@ -704,7 +689,6 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
             return True
 
         else:
-
             return False
 
 
@@ -713,9 +697,7 @@ def get_git_callbacks(token):
 
     import pygit2 as git
 
-    credentials = git.UserPass(
-         token, token
-    )  # Пароль не нужен, если используется токен
+    credentials = git.UserPass(token, token)  # Пароль не нужен, если используется токен
     callbacks_with_no_tls = git.RemoteCallbacks(credentials=credentials)
     callbacks_with_no_tls.certificate_check = lambda *_: True
     # Отключаем SSL (небезопасно!)
@@ -746,7 +728,6 @@ def rmdir_r(del_dir: Path):
     # работоспособность под вопросом
 
     for root, dirs, files in del_dir.walk(False):
-
         for dir in dirs:
             rmdir_r(Path(root / dir))
         for file in files:
@@ -805,7 +786,6 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
     "строка аргументов"
 
     for i in args[1:]:
-
         if type(i) is str:
             # если аргумент - строка
             i = f'"{i}"'
@@ -814,7 +794,6 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
         args_str += f"{i},"
 
     for name, i in kwargs.items():
-
         if type(i) is str:
             # если аргумент - строка
             i = f'"{i}"'
@@ -824,7 +803,9 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
 
     args_str = args_str.removesuffix(",")
 
-    my_modname = dir_to_modname(__file__)   # заменить на sys.argv[0] при сворачивании в 1 прогу
+    my_modname = dir_to_modname(
+        __file__
+    )  # заменить на sys.argv[0] при сворачивании в 1 прогу
 
     _ = run_code_in_venv(
         f'"from {my_modname} import print_author_info; print_author_info()"'
@@ -881,7 +862,52 @@ def pack_from_pyinstaller():
     # print(shell.palette.BBlack)
 
     if run(command).returncode == 0:
+        print(shell.palette.NC)
 
+        shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
+
+    # print(shell.palette.NC)
+
+
+def pack_from_pyinstaller_dir():
+    """Сборка в dir
+    вызов настроенного pyinstaller`а"""
+
+    proj_conf = proj_conf_init()
+
+    if proj_conf["convert_ui"] is not None:
+        convert_ui()
+        # обновляем ui
+
+    icon_path = str(Path(proj_conf["icon"]).absolute())
+    "Путь к иконке"
+    module = str(proj_conf["modname"])
+    add_data = str(Path(module).absolute()) + f":./{module}"
+    "Путь к приложению и соответсвующее расположение внутри бинарника"
+    dist_path = str(Path("./output").absolute())
+    "Папка вывода"
+    main_path = str(Path(f"./{module}/__main__.py").absolute())
+    "Что собираем"
+
+    command = [
+        "pyinstaller",
+        "-y",  # --noconfirm Replace output directory (default: SPECPATH\dist\SPECNAME) without asking for confirmation
+        "-D",  # --onedir
+        "--windowed",
+        f"--icon={icon_path}",
+        f"-n={proj_conf['homename']}_{proj_conf['version']}."
+        + ("bin" if platform.system().lower() == "linux" else "exe"),
+        "--clean",
+        "--optimize=2",
+        f"--add-data={add_data}",
+        f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
+        f"--collect-all=./{module}",
+        main_path,
+    ]
+
+    # print(shell.palette.BBlack)
+
+    if run(command).returncode == 0:
         print(shell.palette.NC)
 
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
@@ -1840,8 +1866,7 @@ def upgrade_and_pack():
 
 
 @print_doc_and_result
-def pyside6_rcc(
-    relative_full_name_qrc: Path, relative_full_name_rc_py: Path):
+def pyside6_rcc(relative_full_name_qrc: Path, relative_full_name_rc_py: Path):
     """Запуск pyside6-rcc
 
     relative_full_name_qrc - входной .qrc файл
@@ -2069,7 +2094,6 @@ def gen_url_vsix():
 
 ######################## ======================== MAIN ======================== ########################
 if __name__ == "__main__":
-
     main(sys.argv)
 
     # pack_from_pyinstaller("_server") # debug

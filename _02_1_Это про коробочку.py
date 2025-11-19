@@ -3,8 +3,8 @@
 Упаковка проекта в exe
 """
 
-from _00_Жмать_сюда import run_proc_unitools  # pyright: ignore[reportImplicitRelativeImport]
+from _00_Жмать_сюда import run_proc_unitools
 
 if __name__ == "__main__":
-    
-    run_proc_unitools("pack_from_pyinstaller")  # pyright: ignore[reportUnusedCallResult]
+    #
+    run_proc_unitools("pack_from_pyinstaller")
