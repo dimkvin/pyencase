@@ -14,27 +14,29 @@ __author__: |
   telegram: @DimeLight
  # просто питоновская строчка подписи автора
 
-author_src: 'https://t.me/DimeLight'
+author_src: https://t.me/DimeLight
  # модуль qr будет отображать эту ссылку
 
-version: '1.0.0'
+version: 0.0.13
  # версия программы
 
-icon: 'resources/icon.ico'
+icon: resources/icon.ico
  # иконка программы
 
-homename: 'MOSControl'
+homename: MOSControl
  # корневая папка проекта
 
-modname: 'moscontrol'
+modname: moscontrol
  # папка модуля python, предполагается что находится в папке проекта
 
 convert_ui:
-  MOSControl.ui: "moscontrol/ui_moscontrol.py"
-  CheckButtons.ui: "moscontrol/modules/checkbuttons/ui_checkbuttons.py"
-  CheckCOM.ui: "moscontrol/modules/checkcom/ui_checkcom.py"
-  COMViev.ui: "moscontrol/modules/checkcom/ui_comviev.py"
-  LogsBox.ui: "moscontrol/modules/checkcom/ui_logsbox.py"
-  InetViev.ui: "moscontrol/modules/checkinet/ui_inetviev.py"
-  CheckInet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
- # словарь {ui:dest_ui}, инструмент будет брать <ui> из папки <homename>/ui и конвертировать его в <dest_ui>
+  design : src/barriator/presentation/gui/ui
+  design/widgets : src/barriator/presentation/gui/widgets/ui
+  src/shared/widgets/inform/ui : src/shared/widgets/inform/
+  src/shared/widgets/logbox/ui : src/shared/widgets/logbox/
+  ui/check_inet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
+ # словарь {ui_dir:dest_ui_dir}
+ # инструмент будет брать из папки <ui_dir>/*.ui (не рекурсивно) и конвертировать в папку <dest_ui_dir>/
+ # там же будет искать *.qrc и конвертировать в 
+ # так же можно указать конкретный файл
+
