@@ -1865,27 +1865,6 @@ def upgrade_and_pack():
 ############ ======================== UI START ======================== ############
 
 
-@print_doc_and_result
-def pyside6_rcc(relative_full_name_qrc: Path, relative_full_name_rc_py: Path):
-    """Запуск pyside6-rcc
-
-    relative_full_name_qrc - входной .qrc файл
-    relative_full_name_rc_py - выходной .py файл
-    """
-
-    command = [
-        "python",
-        "-m",
-        "pyside6-rcc",
-        str(relative_full_name_qrc),
-        "-o",
-        str(relative_full_name_rc_py),
-    ]
-
-    if run_capture(command).returncode == 0:
-        shell.print(f"Файл ресурсов успешно обновлён в {relative_full_name_rc_py} !")
-
-
 def do_switch_term(
     filename: str, search_term: str, switch_term: str, max_area: int = 50
 ):
@@ -1939,62 +1918,57 @@ def dir_to_modname(moddir: str | Path) -> str:
     return (moddir[: moddir.rindex(".")]).replace("/", ".").replace("\\", ".")
 
 
-def convert_ui_to(
-    relative_full_name_ui: str,
-    relative_full_name_ui_py: str,
-    relative_full_name_rc_py: str,
+def pyside6_rcc(
+    qrc: Path,
+    rc_py: Path,
 ):
-    """Конвертация через pyside6-uic и изменение ссылки импорта на ресурсы
+    """Запуск pyside6-rcc
+
+    qrc - входной .qrc файл
+    rc_py - выходной .py файл
+    """
+
+    command = [
+        "pyside6-rcc",
+        str(qrc.absolute()),
+        "-o",
+        str(rc_py.absolute()),
+    ]
+
+    _ = run(command)
+    shell.print(f"Файл ресурсов обновлён в {rc_py} !", shell.palette.BIYellow)
+
+
+def pyside_uic(
+    ui: Path,
+    ui_py: Path,
+):
+    """Конвертация через pyside6-uic
 
     Аргументы:
-    relative_full_name_ui: входной .ui файл
-    relative_full_name_ui_py: выходной ui_.py файл
-    relative_full_name_rc_py: файл ресурсов _rc.py
+    ui: входной .ui файл
+    ui_py: выходной ui_.py файл
     """
 
     command = [
         "pyside6-uic",
-        relative_full_name_ui,
+        str(ui.absolute()),
         "-o",
-        relative_full_name_ui_py,
+        str(ui_py.absolute()),
     ]
 
     _ = run(command)
 
     shell.print(
-        f"Файл {relative_full_name_ui} успешно конвертирован!",
+        f"Файл дизайна конвертирован в {ui_py} !",
         shell.palette.IYellow,
     )
 
-    modname = dir_to_modname(relative_full_name_rc_py)
-    mod, rc = modname.rsplit(".", 1)
-
-    search_term = "import resources_rc"
-    switch_term = f"from {mod} import {rc}"
-
-    do_switch_term(relative_full_name_ui_py, search_term, switch_term)
-
 
 def convert_ui():
-    """Конвертация всех ui файлов для PySide
-    с жесткими, относительными надпапки приложения, ссылками
-    на конвертированные и исходные фалйы ui и ресурсов"""
+    """Конвертация всех PySide .ui и .qrc файлов в директории (которые указаны в конфигурации проекта)"""
 
     proj_conf = proj_conf_init()
-
-    p = Path().absolute()
-    relative_path_app_root = next(p.rglob(proj_conf["modname"]))
-    "Где приложение"
-    relative_full_path_qrc = next(p.rglob("resources.qrc"))
-    "Где ресурсы"
-    name_rc_py = "resources_rc.py"
-    "Какие ресурсы"
-    relative_full_name_rc_py = relative_path_app_root / name_rc_py
-    "Куда ресурсы"
-
-    pyside6_rcc(relative_full_path_qrc, relative_full_name_rc_py)
-
-    # delete_ui_recursive(relative_path_app_root)  # можно включить, если всё надоело
 
     file_dict: str | dict[str, str] = proj_conf["convert_ui"]
 
@@ -2007,21 +1981,44 @@ def convert_ui():
         return
 
     shell.print(
-        f"Настроено {len(file_dict)} файлов, считаем:... ",
+        f"Настроено {len(file_dict)} файлов/папок, считаем:... ",
         shell.palette.On_IWhite,
     )
     files_num = 0
 
+    p = Path().absolute()
+
     for ui, ui_py in file_dict.items():
         # перебираем настроенные файлы
 
+        d_ui = p / ui
+        d_ui_py = p / ui_py
+        # пути к указанным файлам/директориям
+
         shell.print(f"Numero di un fascicolo |{files_num:2}| ", shell.palette.BIWhite)
-        # пишем номер файла
-
-        convert_ui_to(f"ui/{ui}", ui_py, relative_full_name_rc_py)
-        # конвертируем ui, меняем проклятую строку
-
+        # пишем номер файла/директории
         files_num += 1
+
+        if d_ui.is_dir() and d_ui_py.is_dir():
+            # если папка
+
+            n_ui = d_ui.glob("*.ui")
+            # ищем в ней всё .ui
+
+            for ui in n_ui:
+                # каждый .ui конвертим в указанную папку
+                pyside_uic(
+                    ui, d_ui_py / f"ui_{ui.with_suffix('.py').name}"
+                )  # просто конвертируем ui
+
+            rcc = next(d_ui.glob("*.qrc"), None)
+            if rcc is not None:
+                pyside6_rcc(
+                    rcc.absolute(), d_ui_py / f"{rcc.with_suffix('').name}_rc.py"
+                )
+
+        elif d_ui.is_file() and d_ui_py.is_file():
+            pyside_uic(d_ui, d_ui_py)  # просто конвертируем ui
 
 
 def run_designer():
@@ -2094,9 +2091,9 @@ def gen_url_vsix():
 
 ######################## ======================== MAIN ======================== ########################
 if __name__ == "__main__":
-    main(sys.argv)
+    # main(sys.argv)
 
-    # pack_from_pyinstaller("_server") # debug
+    convert_ui()  # debug
 else:
     proj_conf: dict[str, str | dict[str, str]]
     "Прочитанный yaml с параметрами проекта"
