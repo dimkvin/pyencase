@@ -1936,18 +1936,17 @@ def pyside6_rcc(
     ]
 
     _ = run(command)
+
     shell.print(f"Файл ресурсов обновлён в {rc_py} !", shell.palette.BIYellow)
 
 
-def pyside_uic(
-    ui: Path,
-    ui_py: Path,
-):
+def pyside_uic(ui: Path, ui_py: Path, rc_py: Path = None):
     """Конвертация через pyside6-uic
 
     Аргументы:
     ui: входной .ui файл
     ui_py: выходной ui_.py файл
+    rc_py: фал ресурсов, на который заменить импорт
     """
 
     command = [
@@ -1958,6 +1957,10 @@ def pyside_uic(
     ]
 
     _ = run(command)
+
+    if rc_py:
+        name_rc_py = rc_py.with_suffix("").name
+        do_switch_term(ui_py, f"import {name_rc_py}", f"from . import {name_rc_py}")
 
     shell.print(
         f"Файл дизайна конвертирован в {ui_py} !",
@@ -1991,8 +1994,8 @@ def convert_ui():
     for ui, ui_py in file_dict.items():
         # перебираем настроенные файлы
 
-        d_ui = p / ui
-        d_ui_py = p / ui_py
+        d_ui: Path = p / ui
+        d_ui_py: Path = p / ui_py
         # пути к указанным файлам/директориям
 
         shell.print(f"Numero di un fascicolo |{files_num:2}| ", shell.palette.BIWhite)
@@ -2002,20 +2005,27 @@ def convert_ui():
         if d_ui.is_dir() and d_ui_py.is_dir():
             # если папка
 
+            rcc = next(d_ui.glob("*.qrc"), None)
+            # ищем ресы
+            if rcc is not None:
+                # если нашли ресы
+                rc_py: Path = d_ui_py / f"{rcc.with_suffix('').name}_rc.py"
+                pyside6_rcc(
+                    rcc.absolute(),
+                    rc_py,
+                )
+                # конвертим их в папку назначения
+
             n_ui = d_ui.glob("*.ui")
             # ищем в ней всё .ui
 
             for ui in n_ui:
                 # каждый .ui конвертим в указанную папку
                 pyside_uic(
-                    ui, d_ui_py / f"ui_{ui.with_suffix('.py').name}"
-                )  # просто конвертируем ui
-
-            rcc = next(d_ui.glob("*.qrc"), None)
-            if rcc is not None:
-                pyside6_rcc(
-                    rcc.absolute(), d_ui_py / f"{rcc.with_suffix('').name}_rc.py"
-                )
+                    ui,
+                    d_ui_py / f"ui_{ui.with_suffix('.py').name}",
+                    rc_py,
+                )  # конвертируем ui, меняем ресы
 
         elif d_ui.is_file() and d_ui_py.is_file():
             pyside_uic(d_ui, d_ui_py)  # просто конвертируем ui
