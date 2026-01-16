@@ -2110,9 +2110,9 @@ def gen_url_vsix():
 
 ######################## ======================== MAIN ======================== ########################
 if __name__ == "__main__":
-    # main(sys.argv)
+    main(sys.argv)
 
-    convert_ui()  # debug
+    # convert_ui()  # debug
 else:
     proj_conf: dict[str, str | dict[str, str]]
     "Прочитанный yaml с параметрами проекта"
