@@ -77,6 +77,50 @@ def main(args: list[str]):
 
                 os.chdir(home_dir)
 
+                # # если гит нашёл репоз
+
+                # # перешли в корень проекта
+                import pygit2 as git
+                repos = git.Repository(Path('.'))
+
+                shell.print(
+                    "Обновляем код", shell.palette.Cyan, shell.fillers.caption
+                )
+
+                try:
+
+                    shell.print(
+                        "Сейчас будет качаться",
+                        shell.palette.Green,
+                        shell.fillers.caption,
+                    )
+
+                    _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+
+                    repos.merge(
+                        repos.lookup_reference(
+                            "refs/remotes/origin/master"
+                        ).target,
+                        git.enums.MergeFavor.THEIRS,
+                    )
+                    # это git pull если что XD
+
+                except Exception as e:
+
+                    shell.print(
+                        f"Что-то с репозиториями:\n{e}",
+                        shell.palette.BIRed,
+                        shell.fillers.warning,
+                    )
+
+                else:
+
+                    shell.print(
+                        "Обоновили код",
+                        shell.palette.Cyan,
+                        shell.fillers.caption,
+                    )
+
                 # ======================== Переместились в корень проекта ========================
 
             else:
