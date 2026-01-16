@@ -2002,13 +2002,17 @@ def convert_ui():
         # пишем номер файла/директории
         files_num += 1
 
-        if d_ui.is_dir() and d_ui_py.is_dir():
+        if d_ui.is_dir():
             # если папка
 
             rcc = next(d_ui.glob("*.qrc"), None)
             # ищем ресы
             if rcc is not None:
                 # если нашли ресы
+
+                if not d_ui_py.exists():
+                    d_ui_py.mkdir()
+
                 rc_py: Path = d_ui_py / f"{rcc.with_suffix('').name}_rc.py"
                 pyside6_rcc(
                     rcc.absolute(),
@@ -2016,10 +2020,15 @@ def convert_ui():
                 )
                 # конвертим их в папку назначения
 
-            n_ui = d_ui.glob("*.ui")
+            naidennie_ui = d_ui.glob("*.ui")
+            "Найденые ui"
             # ищем в ней всё .ui
 
-            for ui in n_ui:
+            if naidennie_ui is not None:
+                if not d_ui_py.exists():
+                    d_ui_py.mkdir()
+
+            for ui in naidennie_ui:
                 # каждый .ui конвертим в указанную папку
                 pyside_uic(
                     ui,
