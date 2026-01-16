@@ -95,7 +95,7 @@ def main(args: list[str]):
                         shell.fillers.caption,
                     )
 
-                    _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
+                    _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
 
                     repos.merge(
                         repos.lookup_reference(
