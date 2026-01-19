@@ -2057,7 +2057,7 @@ def convert_ui():
                 if not d_ui_py.exists():
                     d_ui_py.mkdir()
 
-                rc_py: Path = d_ui_py / f"{rcc.with_suffix('').name}_rc.py"
+                rc_py: Path = d_ui_py / f"{rcc.with_suffix('').name}_rc.py".lower()
                 pyside6_rcc(
                     rcc.absolute(),
                     rc_py,
@@ -2076,7 +2076,7 @@ def convert_ui():
                 # каждый .ui конвертим в указанную папку
                 pyside_uic(
                     ui,
-                    d_ui_py / f"ui_{ui.with_suffix('.py').name}",
+                    d_ui_py / f"ui_{ui.with_suffix('.py').name}".lower(),
                     rc_py,
                 )  # конвертируем ui, меняем ресы
 
