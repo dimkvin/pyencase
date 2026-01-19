@@ -97,14 +97,33 @@ def main(args: list[str]):
 
                     _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
 
-                    repos.merge(
-                        repos.lookup_reference(
-                            "refs/remotes/origin/master"
-                        ).target,
-                        git.enums.MergeFavor.THEIRS,
-                    )
-                    # это git pull если что XD
+                    remote = repos.remotes["origin"]
+                    remote.fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
 
+                    # remote ref
+                    remote_ref = repos.lookup_reference("refs/remotes/origin/master")
+                    commit = repos.get(remote_ref.target)
+
+                    # если локальной ветки master нет — создаём
+                    try:
+                        local_ref = repos.lookup_reference("refs/heads/master")
+                    except KeyError:
+                        local_ref = repos.create_branch("master", commit)
+
+                    # переключаемся на master
+                    repos.checkout(local_ref)
+                    repos.set_head(local_ref.name)
+
+                    # жёстко синкаемся с origin/master
+                    repos.reset(
+                        commit.id,
+                        git.enums.ResetMode.HARD
+                    )
+                    repos.submodules.update(
+                        init=True,
+                        callbacks=get_git_callbacks(proj_conf["git_token"]),
+                        depth=1,
+                    )
                 except Exception as e:
 
                     shell.print(
@@ -2154,9 +2173,11 @@ def gen_url_vsix():
 
 ######################## ======================== MAIN ======================== ########################
 if __name__ == "__main__":
-    main(sys.argv)
-
-    # convert_ui()  # debug
+      # main(sys.argv)
+    
+    # debug
+    # convert_ui()
+    main([0,"invienv"])
 else:
     proj_conf: dict[str, str | dict[str, str]]
     "Прочитанный yaml с параметрами проекта"
