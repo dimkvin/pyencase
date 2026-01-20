@@ -1908,7 +1908,7 @@ def upgrade_and_pack():
     #     shell.fillers.warning,
     # )
 
-    pack_from_pyinstaller()
+    pack_from_pyinstaller_dir()
     # auto_pack_to_exe(mostest_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
