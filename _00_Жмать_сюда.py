@@ -77,9 +77,15 @@ def main(args: list[str]):
 
                 os.chdir(home_dir)
 
-                # # если гит нашёл репоз
+                # если гит нашёл репоз!
 
-                # # перешли в корень проекта
+                
+                pip_install_requiments(
+                    a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
+                )
+
+                # перешли в корень проекта
+
                 import pygit2 as git
 
                 repos = git.Repository(Path("."))
