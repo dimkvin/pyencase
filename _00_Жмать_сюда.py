@@ -81,21 +81,21 @@ def main(args: list[str]):
 
                 # # перешли в корень проекта
                 import pygit2 as git
-                repos = git.Repository(Path('.'))
 
-                shell.print(
-                    "Обновляем код", shell.palette.Cyan, shell.fillers.caption
-                )
+                repos = git.Repository(Path("."))
+
+                shell.print("Обновляем код", shell.palette.Cyan, shell.fillers.caption)
 
                 try:
-
                     shell.print(
                         "Сейчас будет качаться",
                         shell.palette.Green,
                         shell.fillers.caption,
                     )
 
-                    _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
+                    _ = repos.remotes["origin"].fetch(
+                        callbacks=get_git_callbacks(proj_conf["git_token"])
+                    )
 
                     remote = repos.remotes["origin"]
                     remote.fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
@@ -115,17 +115,13 @@ def main(args: list[str]):
                     repos.set_head(local_ref.name)
 
                     # жёстко синкаемся с origin/master
-                    repos.reset(
-                        commit.id,
-                        git.enums.ResetMode.HARD
-                    )
+                    repos.reset(commit.id, git.enums.ResetMode.HARD)
                     repos.submodules.update(
                         init=True,
                         callbacks=get_git_callbacks(proj_conf["git_token"]),
                         depth=1,
                     )
                 except Exception as e:
-
                     shell.print(
                         f"Что-то с репозиториями:\n{e}",
                         shell.palette.BIRed,
@@ -133,7 +129,6 @@ def main(args: list[str]):
                     )
 
                 else:
-
                     shell.print(
                         "Обоновили код",
                         shell.palette.Cyan,
@@ -2173,11 +2168,11 @@ def gen_url_vsix():
 
 ######################## ======================== MAIN ======================== ########################
 if __name__ == "__main__":
-      # main(sys.argv)
-    
+    main(sys.argv)
+
     # debug
     # convert_ui()
-    main([0,"invienv"])
+    # main([0, "invienv"])
 else:
     proj_conf: dict[str, str | dict[str, str]]
     "Прочитанный yaml с параметрами проекта"
