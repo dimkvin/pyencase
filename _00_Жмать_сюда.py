@@ -79,9 +79,10 @@ def main(args: list[str]):
 
                 # если гит нашёл репоз!
 
-                
                 pip_install_requiments(
-                    a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
+                    a := next(
+                        Path(__file__).absolute().parent.rglob("requirements.txt")
+                    ).absolute()
                 )
 
                 # перешли в корень проекта
@@ -742,7 +743,7 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
         return True
 
     else:
-        venv_folder.mkdir()
+        venv_folder.mkdir(parents=True)
         # создаём
 
         if install_mod("venv"):
@@ -2075,7 +2076,7 @@ def convert_ui():
                 # если нашли ресы
 
                 if not d_ui_py.exists():
-                    d_ui_py.mkdir()
+                    d_ui_py.mkdir(parents=True)
 
                 rc_py: Path = d_ui_py / f"{rcc.with_suffix('').name}_rc.py".lower()
                 pyside6_rcc(
@@ -2090,7 +2091,7 @@ def convert_ui():
 
             if naidennie_ui is not None:
                 if not d_ui_py.exists():
-                    d_ui_py.mkdir()
+                    d_ui_py.mkdir(parents=True)
 
             for ui in naidennie_ui:
                 # каждый .ui конвертим в указанную папку
