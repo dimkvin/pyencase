@@ -268,12 +268,13 @@ def run_in_venv(
         venv_dir = ".venv"
 
     if is_linux():
-        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')}"
+        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} &&"
     else:
-        source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
+        # source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
+        source_name = ''
 
     return run_bash(
-        f"{source_name} && {str(command)}",
+        f"{source_name} {str(command)}",
         capture,
     )
 
@@ -700,7 +701,7 @@ def pack_from_pyinstaller_dir():
 def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
     "Интерпретация и компиляция Nuitka`ой"
 
-    command = ["nuitka", *args, str(path_to_py)]
+    command = ["python", "-m", "nuitka", *args, str(path_to_py)]
 
     if run(command).returncode == 0:
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
@@ -1909,7 +1910,7 @@ def main(args: list[str]):
         venv_dir = None
         args.insert(1, "invenv")
 
-    if len(args) < 2:
+    if len(args) < 3:
         # если не дали аргументы
         args.insert(2, "make_full")
 
@@ -1992,60 +1993,62 @@ def main(args: list[str]):
 
                 # перешли в корень проекта
 
-                import pygit2 as git
+                if is_linux():
 
-                repos = git.Repository(Path("."))
+                    import pygit2 as git
 
-                shell.print("Обновляем код", shell.palette.Cyan, shell.fillers.caption)
+                    repos = git.Repository(Path("."))
 
-                try:
-                    shell.print(
-                        "Сейчас будет качаться",
-                        shell.palette.Green,
-                        shell.fillers.caption,
-                    )
+                    shell.print("Обновляем код", shell.palette.Cyan, shell.fillers.caption)
 
-                    _ = repos.remotes["origin"].fetch(
-                        callbacks=get_git_callbacks(proj_conf["git_token"])
-                    )
-
-                    remote = repos.remotes["origin"]
-                    remote.fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
-
-                    # remote ref
-                    remote_ref = repos.lookup_reference("refs/remotes/origin/master")
-                    commit = repos.get(remote_ref.target)
-
-                    # если локальной ветки master нет — создаём
                     try:
-                        local_ref = repos.lookup_reference("refs/heads/master")
-                    except KeyError:
-                        local_ref = repos.create_branch("master", commit)
+                        shell.print(
+                            "Сейчас будет качаться",
+                            shell.palette.Green,
+                            shell.fillers.caption,
+                        )
 
-                    # переключаемся на master
-                    repos.checkout(local_ref)
-                    repos.set_head(local_ref.name)
+                        _ = repos.remotes["origin"].fetch(
+                            callbacks=get_git_callbacks(proj_conf["git_token"])
+                        )
 
-                    # жёстко синкаемся с origin/master
-                    repos.reset(commit.id, git.enums.ResetMode.HARD)
-                    repos.submodules.update(
-                        init=True,
-                        callbacks=get_git_callbacks(proj_conf["git_token"]),
-                        depth=1,
-                    )
-                except Exception as e:
-                    shell.print(
-                        f"Что-то с репозиториями:\n{e}",
-                        shell.palette.BIRed,
-                        shell.fillers.warning,
-                    )
+                        remote = repos.remotes["origin"]
+                        remote.fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
 
-                else:
-                    shell.print(
-                        "Обоновили код",
-                        shell.palette.Cyan,
-                        shell.fillers.caption,
-                    )
+                        # remote ref
+                        remote_ref = repos.lookup_reference("refs/remotes/origin/master")
+                        commit = repos.get(remote_ref.target)
+
+                        # если локальной ветки master нет — создаём
+                        try:
+                            local_ref = repos.lookup_reference("refs/heads/master")
+                        except KeyError:
+                            local_ref = repos.create_branch("master", commit)
+
+                        # переключаемся на master
+                        repos.checkout(local_ref)
+                        repos.set_head(local_ref.name)
+
+                        # жёстко синкаемся с origin/master
+                        repos.reset(commit.id, git.enums.ResetMode.HARD)
+                        repos.submodules.update(
+                            init=True,
+                            callbacks=get_git_callbacks(proj_conf["git_token"]),
+                            depth=1,
+                        )
+                    except Exception as e:
+                        shell.print(
+                            f"Что-то с репозиториями:\n{e}",
+                            shell.palette.BIRed,
+                            shell.fillers.warning,
+                        )
+
+                    else:
+                        shell.print(
+                            "Обоновили код",
+                            shell.palette.Cyan,
+                            shell.fillers.caption,
+                        )
 
                 # ======================== Переместились в корень проекта ========================
 
@@ -2069,18 +2072,8 @@ def main(args: list[str]):
 
             # ======================== разобрались с существованием окружения ========================
             # дальше 01
-            script01 = (
-                rf'"{next(Path(__file__).absolute().parent.rglob("_01_*")).absolute()}"'
-            )
-            # поиск
 
-            shell.print(
-                f"Запускается скрипт {shell.palette.BIPurple}{str(script01)}",
-                shell.palette.BGreen,
-                shell.fillers.caption,
-            )
-
-            return run_in_venv(f"python {script01}", venv_dir)
+            return run_in_venv(f"python {self} invenv make_nuitka", venv_dir)
             # пуск 01
 
         case "download":
