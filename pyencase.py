@@ -1,7 +1,7 @@
 #!/bin/python
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 ## суповой набор
 import os
@@ -215,15 +215,20 @@ def print_doc_and_result(func):
 
 
 @print_doc_and_result
-def set_ver_mod():
+def set_mod_meta():
     "замена версии модуля"
 
     proj_conf_init()
 
     do_switch_term(
-        f"src/{proj_conf['modname']}/__init__.py",
+        f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py",
         "__version__",
         f'__version__ = "{proj_conf["version"]}"',
+    )
+    do_switch_term(
+        f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py",
+        "__last_buld_datatime__",
+        f'__last_buld_datatime__ = "{datetime.now()}"',
     )
 
 
@@ -271,7 +276,7 @@ def run_in_venv(
         source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} &&"
     else:
         # source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
-        source_name = ''
+        source_name = ""
 
     return run_bash(
         f"{source_name} {str(command)}",
@@ -710,7 +715,7 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
 def pack_from_nuitka():
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
-    set_ver_mod()
+    set_mod_meta()
     # обновляем версию
 
     if proj_conf["convert_ui"] is not None:
@@ -779,7 +784,7 @@ def pack_from_nuitka():
         # depending on file name or invocation name.
         ## Control the inclusion of modules and packages in result:
         #
-        "--include-package=./src/*",
+        # f"--include-package=./{proj_conf['src_path']}/*",
         # Include a whole package. Give as a Python namespace,
         # e.g. "some_package.sub_package" and Nuitka will then
         # find it and include it and all the modules found below
@@ -1596,7 +1601,9 @@ def pack_from_nuitka():
         "--enable-plugins=pyside6",
     ]
 
-    nuitka_interpret_and_compile(Path(f"src/{proj_conf['modname']}"), *args_second)
+    nuitka_interpret_and_compile(
+        Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *args_second
+    )
 
 
 ############ ======================== COMPILE END ======================== ############
@@ -1622,7 +1629,7 @@ def upgrade_and_pack():
 
     # ======================== разобрались с окружением ========================
 
-    set_ver_mod()
+    set_mod_meta()
     # обновляем версию
 
     shell.print("Проект готов к сборке", shell.palette.BIYellow, shell.fillers.caption)
@@ -1825,12 +1832,21 @@ def convert_ui():
 def run_designer():
     "Команда для запуска designer"
 
-    if run_capture("pyside6-designer").returncode < 1:
-        shell.print(
-            "Дизайнер завершился без ошибок",
-            shell.palette.BICyan,
-            shell.fillers.caption,
-        )
+    src_path = str(Path(proj_conf.get("src_path", "")).absolute())
+    # cwd = Path.cwd()
+    # os.chdir(src_path)
+
+    os.environ["PYSIDE_DESIGNER_PLUGINS"] = src_path
+    # регистрируем модули
+
+    shell.print(
+        f"Директория разработки (она же для плагинов): {src_path}",
+        shell.palette.BICyan,
+        shell.fillers.caption,
+    )
+    run_bash("pyside6-designer")
+
+    # os.chdir(cwd)
 
 
 ############ ======================== UI END ======================== ############
@@ -1994,12 +2010,13 @@ def main(args: list[str]):
                 # перешли в корень проекта
 
                 if is_linux():
-
                     import pygit2 as git
 
                     repos = git.Repository(Path("."))
 
-                    shell.print("Обновляем код", shell.palette.Cyan, shell.fillers.caption)
+                    shell.print(
+                        "Обновляем код", shell.palette.Cyan, shell.fillers.caption
+                    )
 
                     try:
                         shell.print(
@@ -2013,10 +2030,14 @@ def main(args: list[str]):
                         )
 
                         remote = repos.remotes["origin"]
-                        remote.fetch(callbacks=get_git_callbacks(proj_conf["git_token"]))
+                        remote.fetch(
+                            callbacks=get_git_callbacks(proj_conf["git_token"])
+                        )
 
                         # remote ref
-                        remote_ref = repos.lookup_reference("refs/remotes/origin/master")
+                        remote_ref = repos.lookup_reference(
+                            "refs/remotes/origin/master"
+                        )
                         commit = repos.get(remote_ref.target)
 
                         # если локальной ветки master нет — создаём

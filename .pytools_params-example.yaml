@@ -29,9 +29,15 @@ homename: MOSControl
 modname: moscontrol
  # папка модуля python, предполагается что находится в папке проекта
 
+src_path: src
+ # папка с исходниками проекта
+ # так же это папка с файлами регистрации плагинов QtDesigner`а
+ # пример проекта с файлом регистрации: https://doc.qt.io/qtforpython-6/examples/example_designer_taskmenuextension.html
+ # ФАЙЛЫ РЕГИСТРАЦИИ ДОЛЖНЫ БЫТЬ НАЗВАНЫ "register*.py" иначе дизайнер их не видит
+
 convert_ui:
-  design : src/barriator/presentation/gui/ui
-  design/widgets : src/barriator/presentation/gui/widgets/ui
+  design : src/moscontrol/presentation/gui/ui
+  design/widgets : src/moscontrol/presentation/gui/widgets/ui
   src/shared/widgets/inform/ui : src/shared/widgets/inform/
   src/shared/widgets/logbox/ui : src/shared/widgets/logbox/
   ui/check_inet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
