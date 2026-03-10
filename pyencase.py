@@ -721,8 +721,8 @@ def pack_from_nuitka():
     if proj_conf["convert_ui"] is not None:
         convert_ui()
         # обновляем ui
-
-    args_standalone = [  # noqa: F841  # pyright: ignore[reportUnusedVariable]
+    """
+    all_nuitka_args = [
         ## Options:
         # "--module",
         # Create an importable binary extension module
@@ -1572,20 +1572,15 @@ def pack_from_nuitka():
         # is module name, which can and should be a top level
         # package and then one choice, "error", "warning",
         # "nofollow", e.g. PyQt5:error.
-    ]
-    args_second = [
-        # "--onefile",
-        # "--nofollow-imports",
-        "--mode=app",
+    ]"""
+
+    import multiprocessing
+
+    compile_args = [
+        "--standalone",
+        "--follow-imports",
         "--python-flag=-O",
-        "--python-flag=-S",
-        "--python-flag=-u",
-        "--python-flag=-B",
-        "--python-flag=-m",
-        "--warn-implicit-exceptions",
-        "--warn-unusual-code",
         "--assume-yes-for-downloads",
-        "--prefer-source-code",
         f"--output-filename={proj_conf['homename']}_{proj_conf['version']}."
         + ("bin" if is_linux() else "exe"),
         "--output-dir=output",
@@ -1594,15 +1589,36 @@ def pack_from_nuitka():
         f"--windows-icon-from-ico={proj_conf['icon']}",
         f"--linux-icon={proj_conf['icon']}",
         "--company-name=VALCOM",
+        f"--product-name={str(proj_conf['modname']).rsplit(' ')[0]}"
         f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
-        # "--show-progress",
-        # "--show-memory",
-        # "--show-modules",
+        # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
+        "--lto=yes",
+        # Лучшая оптимизация
+        f"--jobs={multiprocessing.cpu_count()}",
+        # Ускоряем сборку (подставь число ядер)
+        ## Оптимизация размера
+        "--noinclude-default-mode=error",
+        "--noinclude-pytest-mode=nofollow",
+        "--noinclude-setuptools-mode=nofollow",
+        "--noinclude-unittest-mode=nofollow",
     ]
 
+    # debug_args = [
+    #     "--python-flag=-S",
+    #     "--python-flag=-u",
+    #     "--python-flag=-B",
+    #     "--python-flag=-m",
+    #     "--warn-implicit-exceptions",
+    #     "--warn-unusual-code",
+    #     "--prefer-source-code",
+    #     "--show-progress",
+    #     "--show-memory",
+    #     "--show-modules",
+    # ]
+
     nuitka_interpret_and_compile(
-        Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *args_second
+        Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *compile_args
     )
 
 
@@ -2002,7 +2018,7 @@ def main(args: list[str]):
                 # если гит нашёл репоз!
 
                 pip_install_requiments(
-                    a := next(
+                    next(
                         Path(__file__).absolute().parent.rglob("requirements.txt")
                     ).absolute()
                 )
