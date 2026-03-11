@@ -1588,8 +1588,8 @@ def pack_from_nuitka():
         "--windows-console-mode=disable",
         f"--windows-icon-from-ico={proj_conf['icon']}",
         f"--linux-icon={proj_conf['icon']}",
-        "--company-name=VALCOM",
-        f"--product-name={str(proj_conf['modname']).rsplit(' ')[0]}"
+        #"--company-name=VALCOM",
+        f"--product-name={str(proj_conf['modname']).rsplit(' ')[0]}",
         f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
