@@ -712,7 +712,7 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
 
 
-def pack_from_nuitka():
+def pack_from_nuitka(debug=False):
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
     set_mod_meta()
@@ -1577,15 +1577,12 @@ def pack_from_nuitka():
     import multiprocessing
 
     compile_args = [
-        "--standalone",
         "--follow-imports",
         "--python-flag=-O",
         "--assume-yes-for-downloads",
         f"--output-filename={proj_conf['homename']}_{proj_conf['version']}."
         + ("bin" if is_linux() else "exe"),
         "--output-dir=output",
-        "--deployment",
-        "--windows-console-mode=disable",
         f"--windows-icon-from-ico={proj_conf['icon']}",
         f"--linux-icon={proj_conf['icon']}",
         #"--company-name=VALCOM",
@@ -1604,18 +1601,29 @@ def pack_from_nuitka():
         "--noinclude-unittest-mode=nofollow",
     ]
 
-    # debug_args = [
-    #     "--python-flag=-S",
-    #     "--python-flag=-u",
-    #     "--python-flag=-B",
-    #     "--python-flag=-m",
-    #     "--warn-implicit-exceptions",
-    #     "--warn-unusual-code",
-    #     "--prefer-source-code",
-    #     "--show-progress",
-    #     "--show-memory",
-    #     "--show-modules",
-    # ]
+    if debug:
+        compile_args.append([
+            "--onefile",
+            "--windows-console-mode=force",
+            "--python-flag=-S",
+            "--python-flag=-u",
+            "--python-flag=-B",
+            "--python-flag=-m",
+            "--warn-implicit-exceptions",
+            "--warn-unusual-code",
+            "--prefer-source-code",
+            "--show-progress",
+            "--show-memory",
+            "--show-modules",
+        ])
+    else:
+            
+        compile_args.append([
+            "--standalone",
+            "--windows-console-mode=disable",
+            "--deployment",
+        ])
+    
 
     nuitka_interpret_and_compile(
         Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *compile_args
@@ -1978,6 +1986,9 @@ def main(args: list[str]):
 
         case "make_nuitka":
             pack_from_nuitka()
+
+        case "make_nuitka_debug":
+            pack_from_nuitka(True)
 
         case "make_pyinstaller":
             pack_from_pyinstaller_dir()
