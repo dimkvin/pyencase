@@ -1585,7 +1585,7 @@ def pack_from_nuitka(debug=False):
         "--output-dir=output",
         f"--windows-icon-from-ico={proj_conf['icon']}",
         f"--linux-icon={proj_conf['icon']}",
-        #"--company-name=VALCOM",
+        # "--company-name=VALCOM",
         f"--product-name={str(proj_conf['modname']).rsplit(' ')[0]}",
         f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
@@ -1602,28 +1602,30 @@ def pack_from_nuitka(debug=False):
     ]
 
     if debug:
-        compile_args.append([
-            "--onefile",
-            "--windows-console-mode=force",
-            "--python-flag=-S",
-            "--python-flag=-u",
-            "--python-flag=-B",
-            "--python-flag=-m",
-            "--warn-implicit-exceptions",
-            "--warn-unusual-code",
-            "--prefer-source-code",
-            "--show-progress",
-            "--show-memory",
-            "--show-modules",
-        ])
+        compile_args.extend(
+            [
+                "--onefile",
+                "--windows-console-mode=force",
+                "--python-flag=-S",
+                "--python-flag=-u",
+                "--python-flag=-B",
+                "--python-flag=-m",
+                "--warn-implicit-exceptions",
+                "--warn-unusual-code",
+                "--prefer-source-code",
+                "--show-progress",
+                "--show-memory",
+                "--show-modules",
+            ]
+        )
     else:
-            
-        compile_args.append([
-            "--standalone",
-            "--windows-console-mode=disable",
-            "--deployment",
-        ])
-    
+        compile_args.extend(
+            [
+                "--standalone",
+                "--windows-console-mode=disable",
+                "--deployment",
+            ]
+        )
 
     nuitka_interpret_and_compile(
         Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *compile_args
