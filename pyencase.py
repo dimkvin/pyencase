@@ -1665,7 +1665,7 @@ def upgrade_and_pack():
     #     shell.fillers.warning,
     # )
 
-    pack_from_pyinstaller_dir()
+    pack_from_nuitka()
     # auto_pack_to_exe(mostest_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
 
     shell.print(
