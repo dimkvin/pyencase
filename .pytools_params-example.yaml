@@ -1,4 +1,4 @@
-# DimeLight <dimkvin@ya.ru>
+# Dimkvin <dimkvin@ya.ru>
 # Пример параметрического файла params.yaml для настройки окружения
 # Следует создать .pytools_params.yaml рядом (ч.о. в том же каталоге) с папкой pytools по этому образцу
 
@@ -9,12 +9,12 @@ git_token: "123"
  # токен для доступа
 
 __author__: |
-  Дмитрий (@DimeLight)
+  Дмитрий (@Dimkvin)
   mail: <dimkvin@ya.ru>
-  telegram: @DimeLight
+  telegram: @Dimkvin
  # просто питоновская строчка подписи автора
 
-author_src: https://t.me/DimeLight
+author_src: https://t.me/Dimkvin
  # модуль qr будет отображать эту ссылку
 
 version: 0.0.13
