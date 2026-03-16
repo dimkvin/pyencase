@@ -527,6 +527,18 @@ def rmdir_r(del_dir: Path):
         del_dir.rmdir()
 
 
+def parent_dir_search(dir: Path, parent_name: str):
+    "поиск директории по имени в родительских каталогах"
+
+    parent_path = None
+
+    for parent in dir.absolute().parents:
+        if parent.name == parent_name:
+            parent_path = parent
+
+    return parent_path  # next(dir.parent.rglob(parent_name), None)
+
+
 def print_author_info(author_info: str | None = None, author_src: str | None = None):
     "Напечатать всё контактики"
 
@@ -1979,7 +1991,7 @@ def main(args: list[str]):
 
     __author__ = proj_conf["__author__"]
 
-    home_name: str = proj_conf["homename"]
+    home_dir = parent_dir_search(self, proj_conf["homename"])
 
     # ======================== старт ========================
 
@@ -2012,12 +2024,12 @@ def main(args: list[str]):
             # сделали venv / нашли
 
             shell.print(
-                f"""Выполняется автоматическая загрузка исходников и сборка проекта {home_name}\nЕсли что-то не так - пишите автору:\n{__author__}""",
+                f"""Выполняется автоматическая загрузка исходников и сборка проекта {proj_conf["modname"]}\nЕсли что-то не так - пишите автору:\n{__author__}""",
                 shell.palette.BIWhite,
                 shell.fillers.caption,
             )
 
-            if home_dir := next(pseudo_home.parent.rglob(home_name), None):
+            if home_dir:
                 # ======================== скачано ========================
 
                 shell.print(
@@ -2111,12 +2123,6 @@ def main(args: list[str]):
                     shell.fillers.caption,
                 )
 
-            # _ = create_venv(venv_dir)
-            # создаём venv если нет
-
-            if home_dir is None:
-                # дома нет
-
                 return run_in_venv(f"python {self} download", venv_dir)
                 # пуск download: загружаем проект
 
@@ -2133,14 +2139,16 @@ def main(args: list[str]):
                 # установка модуля pygit2
                 import pygit2 as git
 
-                if git.discover_repository(home_name) is None:
+                if home_dir is None:
+                    # если её не существует то надо создать
+                    home_dir = Path(proj_conf["home_dir"])
+
+                if git.discover_repository(home_dir) is None:
                     # если гит не нашёл репоз
 
-                    homedir = Path(home_name)
-
-                    if homedir.exists():
+                    if home_dir.exists():
                         # делитим папку
-                        rmdir_r(homedir)
+                        rmdir_r(home_dir)
 
                     shell.print(
                         "Сейчас будет качаться, оно не зависло, просто долго качает...",
@@ -2150,7 +2158,7 @@ def main(args: list[str]):
 
                     git.clone_repository(
                         proj_conf["git_url"],
-                        home_name,
+                        str(home_dir),
                         callbacks=get_git_callbacks(proj_conf["git_token"]),
                         depth=1,
                     ).submodules.update(
@@ -2175,11 +2183,11 @@ def main(args: list[str]):
                     # rmdir_r(venv_dir)
                     # почистили .venv # UPD сами почистят
 
-                    os.chdir(homedir)
+                    os.chdir(home_dir)
                     # перешли в корень проекта
 
                     return run_bash(
-                        f"python {next(Path().rglob('_00_*'), self)}",
+                        f"python {next(Path().rglob('pyencase.py'), self)}",
                     )
                     # перезапуск в новом окружении
 
