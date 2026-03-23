@@ -1599,7 +1599,6 @@ def pack_from_nuitka(debug=False):
         f"--linux-icon={proj_conf['icon']}",
         # "--company-name=VALCOM",
         f"--product-name={str(proj_conf['modname']).rsplit(' ')[0]}",
-        f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
         "--lto=yes",
@@ -1616,6 +1615,7 @@ def pack_from_nuitka(debug=False):
     if debug:
         compile_args.extend(
             [
+                f"--product-version=000.0.0",
                 "--onefile",
                 "--windows-console-mode=force",
                 "--python-flag=-S",
@@ -1633,6 +1633,7 @@ def pack_from_nuitka(debug=False):
     else:
         compile_args.extend(
             [
+                f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
                 "--standalone",
                 "--windows-console-mode=disable",
                 "--deployment",
