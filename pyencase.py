@@ -635,12 +635,14 @@ def pack_from_pyinstaller_onefile():
 
     icon_path = str(Path(proj_conf["icon"]).absolute())
     "Путь к иконке"
-    module = str(proj_conf["modname"])
-    add_data = str(Path(module).absolute()) + f":./{module}"
+    src_path = str(Path(proj_conf["src_path"]).absolute())
+    modname = str(proj_conf["modname"])
+    module = src_path +'/'+ modname
+    add_data = module + f":./{modname}"
     "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
     "Папка вывода"
-    main_path = str(Path(f"./{module}/__main__.py").absolute())
+    main_path = str(Path(f"{module}/__main__.py").absolute())
     "Что собираем"
 
     command = [
@@ -653,7 +655,7 @@ def pack_from_pyinstaller_onefile():
         + ("bin" if is_linux() else "exe"),
         "--clean",
         "--optimize=2",
-        f"--add-data={add_data}",
+        # f"--add-data={add_data}",
         f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
         f"--collect-all=./{module}",
         main_path,
