@@ -273,13 +273,13 @@ def run_in_venv(
         venv_dir = ".venv"
 
     if is_linux():
-        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} &&"
+        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} && "
     else:
         # source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
         source_name = ""
 
     return run_bash(
-        f"{source_name} {str(command)}",
+        f"{source_name}{str(command)}",
         capture,
     )
 
@@ -503,7 +503,7 @@ def pip_install_requiments(
     print(shell.palette.BBlack)
 
     run_in_venv(
-        f"pip install --no-cache-dir -Ur {str(path_to_requirements.absolute())}",
+        f"python -m pip install --no-cache-dir -Ur {str(path_to_requirements.absolute())}",
         venv_dir,
     )
 
