@@ -733,9 +733,6 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
 def pack_from_nuitka(debug=False):
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
-    set_mod_meta()
-    # обновляем версию
-
     if proj_conf["convert_ui"] is not None:
         convert_ui()
         # обновляем ui
