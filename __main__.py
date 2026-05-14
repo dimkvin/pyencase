@@ -231,6 +231,8 @@ def set_mod_meta():
         f'__last_buld_datatime__ = "{datetime.now()}"',
     )
 
+    shell.print("Метаданные обновлены", shell.palette.BIYellow, shell.fillers.caption)
+
 
 @print_doc_and_result
 def run_bash(command: str | list[str], capture: bool = False) -> CompletedProcess[str]:
@@ -273,7 +275,9 @@ def run_in_venv(
         venv_dir = ".venv"
 
     if is_linux():
-        source_name = f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} && "
+        source_name = (
+            f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} && "
+        )
     else:
         # source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
         source_name = ""
@@ -637,7 +641,7 @@ def pack_from_pyinstaller_onefile():
     "Путь к иконке"
     src_path = str(Path(proj_conf["src_path"]).absolute())
     modname = str(proj_conf["modname"])
-    module = src_path +'/'+ modname
+    module = src_path + "/" + modname
     add_data = module + f":./{modname}"
     "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
@@ -1652,8 +1656,8 @@ def pack_from_nuitka(debug=False):
 ############ ======================== INVENV START ======================== ############
 
 
-def upgrade_and_pack():
-    "освежить/установить зависимости, подготовится и упаковать"
+def upgrade():
+    "освежить/установить зависимости, подготовится"
 
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
@@ -1669,25 +1673,6 @@ def upgrade_and_pack():
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
 
     # ======================== разобрались с окружением ========================
-
-    set_mod_meta()
-    # обновляем версию
-
-    shell.print("Проект готов к сборке", shell.palette.BIYellow, shell.fillers.caption)
-    # shell.print(
-    #     "Начинаем упаковывать, сейчас откроется окно, нужно нажать\nбольшую внизу кнопку, подождать 2 кнопки и закрыть окно",
-    #     shell.palette.BIYellow,
-    #     shell.fillers.warning,
-    # )
-
-    pack_from_nuitka()
-    # auto_pack_to_exe(mostest_home / "auto-py-to-exe" / "_auto-py-to-exe.json")
-
-    shell.print(
-        f"Готово, программа в папке {proj_conf['homename']}/output/",
-        shell.palette.BIYellow,
-        shell.fillers.caption,
-    )
 
 
 ############ ======================== INVENV END ======================== ############
@@ -2001,20 +1986,25 @@ def main(args: list[str]):
     match args[2]:
         # берём аргумент командной строки
 
-        case "make_nuitka":
+        case "make" | "make_nuitka":
+            upgrade()
+            set_mod_meta()
             pack_from_nuitka()
 
         case "make_nuitka_debug":
+            upgrade()
+            set_mod_meta()
             pack_from_nuitka(True)
 
         case "make_pyinstaller":
+            upgrade()
+            set_mod_meta()
             pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
+            upgrade()
+            set_mod_meta()
             pack_from_pyinstaller_onefile()
-
-        case "make":
-            upgrade_and_pack()
 
         case "convert_ui":
             convert_ui()
@@ -2132,7 +2122,7 @@ def main(args: list[str]):
             # ======================== разобрались с существованием окружения ========================
             # дальше 01
 
-            return run_in_venv(f"python {self} invenv make_nuitka", venv_dir)
+            return run_in_venv(f"python {self} invenv make", venv_dir)
             # пуск 01
 
         case "download":
