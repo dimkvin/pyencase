@@ -10,6 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
+from dataclasses import dataclass
 
 
 def is_linux() -> bool:
@@ -66,6 +67,7 @@ def proj_conf_init():
 class shell:
     "строковые терминальные юниты"
 
+    @dataclass
     class palette:
         "палитра цветов терминала"
 
@@ -134,6 +136,7 @@ class shell:
         On_IWhite: str = "\033[0;107m"  # White
         NC: str = "\033[0m"  # No Color
 
+    @dataclass
     class fillers:
         "заполнители для терминала"
 
@@ -149,13 +152,14 @@ class shell:
             )
 
 
-_print_doc_and_result_tabs = 0
+_print_doc_and_result_tabs = -1
 
 
 def print_doc_and_result(func):
     """Декоратор, печатающий __doc__ и bool результат"""
 
     def print_doc_and_result_wrapper(*args, **kwargs):
+
         global _print_doc_and_result_tabs
 
         if func.__doc__ is not None:
@@ -164,7 +168,8 @@ def print_doc_and_result(func):
             _print_doc_and_result_tabs += 1
 
             shell.print(
-                "\t" * _print_doc_and_result_tabs
+                "│\t" * _print_doc_and_result_tabs
+                + "┌"
                 + func.__doc__.splitlines()[0]
                 + f" {shell.palette.IPurple}{[str(a) for a in args]}{shell.palette.IBlue}",
                 shell.palette.IBlue,
@@ -178,7 +183,7 @@ def print_doc_and_result(func):
 
             case bool():
                 shell.print(
-                    "\t" * _print_doc_and_result_tabs + f"Результат: {result}",
+                    "│\t" * _print_doc_and_result_tabs + "└" + f"Результат: {result}",
                     shell.palette.IBlue,
                 )
 
@@ -199,7 +204,8 @@ def print_doc_and_result(func):
                 txt_colr = shell.palette.IBlue
 
                 shell.print(
-                    "\t" * _print_doc_and_result_tabs
+                    "│\t" * _print_doc_and_result_tabs
+                    + "└"
                     + f"Результат (код) {comm_colr}{command}{txt_colr} : {ret_code_color}{result.returncode}",
                     txt_colr,
                 )
@@ -366,11 +372,26 @@ def pip_install_mod(
 
     # print(shell.palette.NC)
 
-    return test_mod_exist(mod_name, venv_dir)
+    result = test_mod_exist(mod_name, venv_dir)
+
+    if not result:
+        shell.print(
+            f"""Что-то предовратило установку {mod_name} в окружение...\n{
+                f"Следует активировать окружение {venv_dir} и попробовать установить самостоятельно:\n\t\tpip install {mod_name}"
+                if is_linux()
+                else f"Следует попробовать установить самостоятельно, через терминал:\n\t\tpip install {mod_name}"
+            }""",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+
+    return result
 
 
 @print_doc_and_result
-def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
+def ensure_mod(
+    mod_name: str, venv_dir: Path | None = None, foolhardy: bool = None
+) -> bool:
     "Устанавливается (пытается) модуль python3"
 
     if test_mod_exist(mod_name, venv_dir):
@@ -396,9 +417,10 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
 
             return True
 
-        if is_linux():
+        elif foolhardy and is_linux():
             # импортируем mod
             # на линуксе можно установить
+            # НОНЕНУЖНО!
 
             match platform.freedesktop_os_release()["ID"]:
                 case "redos":
@@ -435,29 +457,13 @@ def install_mod(mod_name: str, venv_dir: Path | None = None) -> bool:
 
                         return False
         else:
-            if pip_install_mod(mod_name):
-                shell.print(
-                    f"Теперь python окружение вашей системы загрязнено ещё и модулем {mod_name} 🎆",
-                    shell.palette.Yellow,
-                    shell.fillers.caption,
-                )
+            # тут ничё не сделать
 
-                return True
-
-            else:
-                # тут ничё не сделать
-
-                shell.print(
-                    f"Можно попробовать установить python модуль {mod_name} ручками...",
-                    shell.palette.BIRed,
-                    shell.fillers.warning,
-                )
-
-                return False
+            return False
 
 
 @print_doc_and_result
-def create_venv(venv_folder: Path = Path(".venv")) -> bool:
+def ensure_venv(venv_folder: Path = Path(".venv")) -> bool:
     """Создание venv"""
 
     if not is_linux():
@@ -473,7 +479,7 @@ def create_venv(venv_folder: Path = Path(".venv")) -> bool:
         venv_folder.mkdir(parents=True)
         # создаём
 
-        if install_mod("venv"):
+        if ensure_mod("venv"):
             import venv
 
             venv.create(venv_folder, with_pip=True, clear=True)
@@ -1616,32 +1622,28 @@ def pack_from_nuitka(debug=False):
     ]
 
     if debug:
-        compile_args.extend(
-            [
-                f"--product-version=000.0.0",
-                "--onefile",
-                "--windows-console-mode=force",
-                "--python-flag=-S",
-                "--python-flag=-u",
-                "--python-flag=-B",
-                "--python-flag=-m",
-                "--warn-implicit-exceptions",
-                "--warn-unusual-code",
-                "--prefer-source-code",
-                "--show-progress",
-                "--show-memory",
-                "--show-modules",
-            ]
-        )
+        compile_args.extend([
+            f"--product-version=000.0.0",
+            "--onefile",
+            "--windows-console-mode=force",
+            "--python-flag=-S",
+            "--python-flag=-u",
+            "--python-flag=-B",
+            "--python-flag=-m",
+            "--warn-implicit-exceptions",
+            "--warn-unusual-code",
+            "--prefer-source-code",
+            "--show-progress",
+            "--show-memory",
+            "--show-modules",
+        ])
     else:
-        compile_args.extend(
-            [
-                f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
-                "--standalone",
-                "--windows-console-mode=disable",
-                "--deployment",
-            ]
-        )
+        compile_args.extend([
+            f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
+            "--standalone",
+            "--windows-console-mode=disable",
+            "--deployment",
+        ])
 
     nuitka_interpret_and_compile(
         Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *compile_args
@@ -1951,16 +1953,17 @@ def main(args: list[str]):
 
     if len(args) < 3:
         # если не дали аргументы
-        args.insert(2, "make_full")
+        args.append(2, "make_full")
 
     if args[1] != "invenv":
-        # если не в окружении
-        _ = create_venv(venv_dir)
+        # если не в окружении <===
+        _ = ensure_venv(venv_dir)
         # Сразу создаём окружение
-        _ = install_mod("pyyaml", venv_dir)
-        # ставим читалку
         return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
         # пускаем себя
+
+    _ = ensure_mod("pyyaml", venv_dir)
+    # ставим читалку
 
     proj_conf = proj_conf_init()
     # Читаем yaml с параметрами проекта
@@ -2128,7 +2131,7 @@ def main(args: list[str]):
         case "download":
             # ======================== загрузка проекта с гита ========================
 
-            if install_mod("pygit2", Path(".venv")):
+            if ensure_mod("pygit2", Path(".venv")):
                 # установка модуля pygit2
                 import pygit2 as git
 
@@ -2246,8 +2249,12 @@ def main(args: list[str]):
                 return
                 # ======================== смерть, you loose ========================
 
-        case _:
-            pass
+        case "help" | _:
+            shell.print(
+                f"""""",
+                shell.palette.BIWhite,
+                shell.fillers.caption,
+            )
 
 
 if __name__ == "__main__":
