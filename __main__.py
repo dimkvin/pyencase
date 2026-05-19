@@ -1983,6 +1983,9 @@ def main(args: list[str]):
     match args[2]:
         # берём аргумент командной строки
 
+        case "upgrade":
+            upgrade()
+
         case "make" | "make_nuitka":
             upgrade()
             set_mod_meta()
