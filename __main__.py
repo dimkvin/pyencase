@@ -1953,7 +1953,7 @@ def main(args: list[str]):
 
     if len(args) < 3:
         # если не дали аргументы
-        args.append(2, "make_full")
+        args.append("make_full")
 
     if args[1] != "invenv":
         # если не в окружении <===
@@ -1961,6 +1961,12 @@ def main(args: list[str]):
         # Сразу создаём окружение
         return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
         # пускаем себя
+
+    pyside_dir = os.path.join(
+        os.path.dirname(sys.executable), "Lib", "site-packages", "PySide6"
+    )
+    if os.path.exists(pyside_dir):
+        os.add_dll_directory(pyside_dir)
 
     _ = ensure_mod("pyyaml", venv_dir)
     # ставим читалку
@@ -2251,7 +2257,7 @@ def main(args: list[str]):
 
         case "help" | _:
             shell.print(
-                f"""""",
+                """Попробуйте написать:\npython3 -m tools.pyencase make_full""",
                 shell.palette.BIWhite,
                 shell.fillers.caption,
             )
