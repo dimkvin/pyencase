@@ -1,4 +1,4 @@
-#!/bin/python
+#!/usr/bin/env python3
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
 __version__ = "1.0.1"
@@ -7,10 +7,10 @@ __version__ = "1.0.1"
 import os
 import platform
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
-from dataclasses import dataclass
 
 
 def is_linux() -> bool:
@@ -648,7 +648,7 @@ def pack_from_pyinstaller_onefile():
     src_path = str(Path(proj_conf["src_path"]).absolute())
     modname = str(proj_conf["modname"])
     module = src_path + "/" + modname
-    add_data = module + f":./{modname}"
+    # add_data = module + f":./{modname}"
     "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
     "Папка вывода"
@@ -1623,7 +1623,7 @@ def pack_from_nuitka(debug=False):
 
     if debug:
         compile_args.extend([
-            f"--product-version=000.0.0",
+            "--product-version=000.0.0",
             "--onefile",
             "--windows-console-mode=force",
             "--python-flag=-S",
@@ -1928,6 +1928,304 @@ def gen_url_vsix():
 
 
 ############ ======================== VSIX END ======================== ############
+############ ======================== CODEFORM TOOLS ======================== ############
+
+
+def pack_to_txt(OUTPUT_FILE=None):
+    """
+    Упаковка исходников проекта в один текстовый файл.
+    - Читает .gitignore и исключает указанные паттерны
+    - Пропускает бинарные файлы (картинки, шрифты, pdf, xlsx и т.д.)
+    - Выводит tree-структуру + содержимое всех текстовых файлов
+    """
+
+    import fnmatch
+    import re
+
+    # === НАСТРОЙКИ ===
+
+    # Бинарные расширения, которые точно не нужны в текстовом дампе
+    BINARY_EXTENSIONS = {
+        # Изображения
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".bmp",
+        ".svg",
+        ".ico",
+        ".webp",
+        # Шрифты
+        ".ttf",
+        ".ttc",
+        ".otf",
+        ".woff",
+        ".woff2",
+        # Документы (бинарные)
+        ".pdf",
+        ".docx",
+        ".xlsx",
+        ".xls",
+        ".ods",
+        ".odt",
+        ".pptx",
+        # Прочие бинарники
+        ".exe",
+        ".dll",
+        ".so",
+        ".dylib",
+        ".pyc",
+        ".pyo",
+        ".class",
+        ".zip",
+        ".tar",
+        ".gz",
+        ".7z",
+        ".rar",
+        ".drawio",  # хотя это XML, но обычно большой и не нужен
+        ".old",  # бэкапы
+    }
+
+    # Папки, которые всегда исключаем (даже если нет в .gitignore)
+    ALWAYS_EXCLUDE_DIRS = {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "env",
+        "node_modules",
+        ".mypy_cache",
+        ".pytest_cache",
+        "build",
+        "dist",
+        ".tox",
+        "eggs",
+        ".eggs",
+    }
+
+    # Выходной файл
+    OUTPUT_FILE = OUTPUT_FILE if OUTPUT_FILE is not None else "project_dump.txt"
+
+    # === ПАРСЕР .gitignore ===
+
+    def load_gitignore(root_path: Path) -> list:
+        """Загружает паттерны из .gitignore"""
+        patterns = []
+        gitignore_path = root_path / ".gitignore"
+
+        if not gitignore_path.exists():
+            print(f"[!] .gitignore не найден в {root_path}")
+            return patterns
+
+        with open(gitignore_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                # Пропускаем пустые строки и комментарии
+                if not line or line.startswith("#"):
+                    continue
+                patterns.append(line)
+
+        print(f"[+] Загружено {len(patterns)} паттернов из .gitignore")
+        return patterns
+
+    def is_ignored_by_gitignore(rel_path: Path, patterns: list) -> bool:
+        """Проверяет, попадает ли путь под паттерны .gitignore"""
+        path_str = str(rel_path)
+
+        for pattern in patterns:
+            # Убираем ведущий /
+            pattern_clean = pattern.lstrip("/")
+
+            # Если паттерн заканчивается на / — это директория
+            if pattern_clean.endswith("/"):
+                pattern_clean = pattern_clean.rstrip("/")
+                # Проверяем, является ли любая часть пути этой директорией
+                for part in rel_path.parts:
+                    if fnmatch.fnmatch(part, pattern_clean):
+                        return True
+                continue
+
+            # Проверяем полное совпадение пути
+            if fnmatch.fnmatch(path_str, pattern_clean):
+                return True
+
+            # Проверяем только имя файла
+            if fnmatch.fnmatch(rel_path.name, pattern_clean):
+                return True
+
+            # Проверяем с ** (рекурсивный матч)
+            if "**" in pattern_clean:
+                regex = pattern_clean.replace("**/", "(.*/)?").replace("**", ".*")
+                regex = regex.replace("*", "[^/]*")
+                if re.match(f"^{regex}$", path_str):
+                    return True
+
+        return False
+
+    # === ОСНОВНАЯ ЛОГИКА ===
+
+    def is_binary_file(file_path: Path) -> bool:
+        """Определяет, является ли файл бинарным"""
+        # По расширению
+        if file_path.suffix.lower() in BINARY_EXTENSIONS:
+            return True
+
+        # По содержимому (проверяем первые байки на нулевые)
+        try:
+            with open(file_path, "rb") as f:
+                chunk = f.read(8192)
+                if b"\x00" in chunk:
+                    return True
+        except Exception:
+            return True
+
+        return False
+
+    def collect_files(root_path: Path, gitignore_patterns: list):
+        """Собирает все текстовые файлы проекта"""
+        files = []
+        excluded_count = 0
+        binary_count = 0
+
+        for dirpath, dirnames, filenames in os.walk(root_path):
+            dir_path = Path(dirpath)
+            rel_dir = dir_path.relative_to(root_path)
+
+            # Исключаем директории
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if d not in ALWAYS_EXCLUDE_DIRS
+                and not is_ignored_by_gitignore(rel_dir / d, gitignore_patterns)
+            ]
+
+            for filename in filenames:
+                file_path = dir_path / filename
+                rel_path = file_path.relative_to(root_path)
+
+                # Пропускаем сам дамп и этот скрипт
+                if filename in (OUTPUT_FILE, "pack_project.py"):
+                    continue
+
+                # Проверяем gitignore
+                if is_ignored_by_gitignore(rel_path, gitignore_patterns):
+                    excluded_count += 1
+                    continue
+
+                # Пропускаем бинарники
+                if is_binary_file(file_path):
+                    binary_count += 1
+                    continue
+
+                files.append((rel_path, file_path))
+
+        print(f"[+] Найдено файлов: {len(files)}")
+        print(f"[!] Исключено по .gitignore: {excluded_count}")
+        print(f"[!] Пропущено бинарников: {binary_count}")
+
+        return sorted(files, key=lambda x: x[0])
+
+    def generate_tree(files: list) -> str:
+        """Генерирует красивое дерево из списка файлов"""
+        # Строим вложенный словарь
+        tree = {}
+        for rel_path, _ in files:
+            parts = rel_path.parts
+            current = tree
+            for part in parts:
+                if part not in current:
+                    current[part] = {}
+                current = current[part]
+
+        lines = ["."]
+
+        def render(node, prefix="", is_last=True):
+            items = sorted(node.items())
+            for i, (name, subtree) in enumerate(items):
+                is_last_item = i == len(items) - 1
+                connector = "└── " if is_last_item else "├── "
+                lines.append(f"{prefix}{connector}{name}")
+                if subtree:
+                    extension = "    " if is_last_item else "│   "
+                    render(subtree, prefix + extension, is_last_item)
+
+        render(tree)
+        return "\n".join(lines)
+
+    def pack_project(root_path: Path, output_path: Path):
+        """Основная функция упаковки"""
+        print(f"[*] Сканирую проект: {root_path}")
+
+        # Загружаем .gitignore
+        ignore_patterns = load_gitignore(root_path)
+
+        ignore_patterns += str(output_path.relative_to(root_path))
+
+        # # + фильтры
+        # gitignore_patterns += CUSTOM_FILTERS
+
+        # Собираем файлы
+        files = collect_files(root_path, ignore_patterns)
+
+        if not files:
+            print("[!] Не найдено ни одного файла для упаковки")
+            return
+
+        # Генерируем tree
+        tree_str = generate_tree(files)
+
+        # Пишем дамп
+        with open(output_path, "w", encoding="utf-8") as out:
+            # Заголовок
+            out.write("=" * 80 + "\n")
+            out.write(f"ДАМП ПРОЕКТА: {root_path.name}\n")
+            out.write(f"Дата: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            out.write(f"Всего файлов: {len(files)}\n")
+            out.write("=" * 80 + "\n\n")
+
+            # Дерево
+            out.write("=== СТРУКТУРА ПРОЕКТА ===\n")
+            out.write(tree_str)
+            out.write("\n\n")
+
+            # Содержимое файлов
+            out.write("=" * 80 + "\n")
+            out.write("=== СОДЕРЖИМОЕ ФАЙЛОВ ===\n")
+            out.write("=" * 80 + "\n\n")
+
+            for rel_path, abs_path in files:
+                out.write(f"\n{'=' * 80}\n")
+                out.write(f"FILE: {rel_path}\n")
+                out.write(f"{'=' * 80}\n")
+
+                try:
+                    with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
+                        content = f.read()
+                    out.write(content)
+                except Exception as e:
+                    out.write(f"[ОШИБКА ЧТЕНИЯ: {e}]\n")
+
+                out.write("\n")
+
+        # Размер выходного файла
+        size_mb = output_path.stat().st_size / (1024 * 1024)
+        print(f"\n[✓] Готово! Файл: {output_path}")
+        print(f"[✓] Размер: {size_mb:.2f} MB")
+        print(f"[✓] Файлов в дампе: {len(files)}")
+
+    # === СТАРТ ===
+
+    root = Path().resolve()
+    output = root / OUTPUT_FILE
+
+    if not root.exists():
+        print(f"[!] Путь не существует: {root}")
+        sys.exit(1)
+
+    pack_project(root, output)
+
+
+############ ======================== CODEFORM TOOLS END ======================== ############
 
 ######################## ======================== инициализация инструментов END ======================== ########################
 
@@ -1962,14 +2260,20 @@ def main(args: list[str]):
         return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
         # пускаем себя
 
+    # 1 #
     pyside_dir = os.path.join(
         os.path.dirname(sys.executable), "Lib", "site-packages", "PySide6"
     )
     if os.path.exists(pyside_dir):
         os.add_dll_directory(pyside_dir)
+    # 1 # стандартный "воркэраунд" (обходной путь), который заставляет
+    # Windows и Python увидеть скрытые внутри пакета файлы Qt
+    # и успешно их подгрузить.
 
     _ = ensure_mod("pyyaml", venv_dir)
     # ставим читалку
+
+    global proj_conf
 
     proj_conf = proj_conf_init()
     # Читаем yaml с параметрами проекта
@@ -2254,6 +2558,9 @@ def main(args: list[str]):
 
                 return
                 # ======================== смерть, you loose ========================
+
+        case "pack_code":
+            pack_to_txt()
 
         case "help" | _:
             shell.print(
