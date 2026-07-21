@@ -633,6 +633,41 @@ def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
         return func_stdout
 
 
+def fix_windows_env():
+    """Автоматическое добавление путей Python Scripts и PySide6 в PATH для Windows"""
+
+    import site
+    # Список возможных папок, где pip оставляет исполняемые .exe файлы
+    candidate_paths = [
+        Path(sys.executable).parent,                        # Если используется venv или Portable Python
+        Path(sys.executable).parent / "Scripts",            # Стандартная папка Scripts
+        Path(site.getuserbase()) / "Scripts",               # Пользовательская папка (AppData/Local/Python/.../Scripts)
+    ]
+
+    current_paths = os.environ.get("PATH", "").split(os.path.pathsep)
+    updated = False
+
+    for p in candidate_paths:
+        if p.exists():
+            p_str = str(p.absolute())
+            if p_str not in current_paths:
+                current_paths.insert(0, p_str)
+                updated = True
+
+    if updated:
+        os.environ["PATH"] = os.path.pathsep.join(current_paths)
+
+    # Добавляем DLL PySide6 (если нужно)
+    pyside_dir = Path(sys.executable).parent / "Lib" / "site-packages" / "PySide6"
+    if pyside_dir.exists(): #and hasattr(os, "add_dll_directory"):
+        try:
+            os.add_dll_directory(str(pyside_dir))
+        except Exception:
+            pass
+    # 1 # стандартный "воркэраунд" (обходной путь), который заставляет
+    # Windows и Python увидеть скрытые внутри пакета файлы Qt
+    # и успешно их подгрузить.
+
 ############ ======================== COMPILE START ======================== ############
 
 
@@ -2342,22 +2377,16 @@ def main(args: list[str]):
         venv_dir = None
         args.insert(1, "invenv")
 
+        # 1 #
+        fix_windows_env()
+        # если проклятая винда - то чинимся сразу
+
     if args[1] != "invenv":
         # если не в окружении <===
         _ = ensure_venv(venv_dir)
         # Сразу создаём окружение
         return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
         # пускаем себя
-
-    # 1 #
-    pyside_dir = os.path.join(
-        os.path.dirname(sys.executable), "Lib", "site-packages", "PySide6"
-    )
-    if os.path.exists(pyside_dir):
-        os.add_dll_directory(pyside_dir)
-    # 1 # стандартный "воркэраунд" (обходной путь), который заставляет
-    # Windows и Python увидеть скрытые внутри пакета файлы Qt
-    # и успешно их подгрузить.
 
     _ = ensure_mod("pyyaml", venv_dir)
     # ставим читалку
