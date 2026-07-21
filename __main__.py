@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
+import re
 
 
 def is_linux() -> bool:
@@ -1972,10 +1973,6 @@ def gen_url_vsix():
 ############ ======================== VSIX END ======================== ############
 ############ ======================== CODEFORM TOOLS START ======================== ############
 
-import fnmatch
-import re as _re
-from datetime import datetime
-
 # === НАСТРОЙКИ ===
 
 # Бинарные расширения, которые точно не нужны в текстовом дампе
@@ -2071,6 +2068,9 @@ def load_gitignore(root_path: Path) -> list:
 
 def is_ignored_by_gitignore(rel_path: Path, patterns: list) -> bool:
     """Проверяет, попадает ли путь под паттерны .gitignore"""
+    
+    import fnmatch
+
     path_str = str(rel_path)
 
     for pattern in patterns:
@@ -2098,7 +2098,7 @@ def is_ignored_by_gitignore(rel_path: Path, patterns: list) -> bool:
         if "**" in pattern_clean:
             regex = pattern_clean.replace("**/", "(.*/)?").replace("**", ".*")
             regex = regex.replace("*", "[^/]*")
-            if _re.match(f"^{regex}$", path_str):
+            if re.match(f"^{regex}$", path_str):
                 return True
 
     return False
@@ -2295,16 +2295,16 @@ def unpack_code(dump_path: Path | str, dest_path: Path | str = "."):
     #   FILE: path/to/file\n
     #   ========...========\n
     #   <содержимое файла>
-    sep_escaped = _re.escape(_FILE_SEP)
-    prefix_escaped = _re.escape(_FILE_PREFIX)
+    sep_escaped = re.escape(_FILE_SEP)
+    prefix_escaped = re.escape(_FILE_PREFIX)
 
-    pattern = _re.compile(
+    pattern = re.compile(
         rf"\n{sep_escaped}\n"  # верхний разделитель
         rf"{prefix_escaped}(.+?)\n"  # FILE: путь
         rf"{sep_escaped}\n"  # нижний разделитель
         rf"(.*?)"  # содержимое (лениво)
         rf"(?=\n{sep_escaped}\n{prefix_escaped}|\Z)",  # до следующего FILE: или конца
-        _re.DOTALL,
+        re.DOTALL,
     )
 
     matches = pattern.findall(content)
