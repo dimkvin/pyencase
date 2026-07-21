@@ -2664,9 +2664,25 @@ def main(args: list[str]):
                 Path(args[3]) if len(args) > 3 else Path(OUTPUT_FILE),
                 Path(args[4]) if len(args) > 4 else Path(),
             )
-        case "help" | _:
+
+        case "help" | "HELP" | "НЕГР" | _ :
             shell.print(
-                """Попробуйте написать:\npython3 -m tools.pyencase make_full""",
+                "Использование:\npython3 -m tools.pyencase [аргумент]\t\n\t- более общий случай\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
+                "\nВозможные аргументы:\n"
+                "upgrade - обновление пакетов из всех найденых в репозитории\t\n"
+                "\t\t(и подрепозиториях) requirements`ов\t\t\n"
+                "make / make_nuitka - сборка проекта nuitka`й\t\t\t\n"
+                "make_nuitka_debug - сборка проекта nuitka`й для отладки в 1 файл\n"
+                "make_pyinstaller - сборка проекта pyinstaller`ом\t\t\n"
+                "make_pyinstaller_onefile - сборка проекта pyinstaller`ом в 1 файл\n"
+                "convert_ui - конвертировать qt-шные .ui в .py файлы\t\t\n"
+                "designer - запустить редактор qt-шных .ui файлов\t\t\n"
+                "make_full - полная сборка проекта с докачиванием\t\t\n"
+                "\t\tактуальной версии проекта // сыроватое\t\t\n"
+                "download - скачать проект по конфигурации\t\t\t\n"
+                "pack_code - упаковать весь код в 1 файл для удобной пересылки\t\n"
+                "unpack_code - распаковать весь код из 1 файла\t\t\t\n"
+                "help - вывод этой справки\t\t\t\t\t\n",
                 shell.palette.BIWhite,
                 shell.fillers.caption,
             )
