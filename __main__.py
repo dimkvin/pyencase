@@ -1736,11 +1736,13 @@ def upgrade():
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
     # псевдо опасная операция, обновляем пакеты
-    pip_install_requiments(
-        a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
-    )
-    print(f"найденый req = {a}")
-    # мои реки (requirements.txt самого pyencase - отдельный git-сабмодуль, не трогаем)
+    # pip_install_requiments(
+    #     a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
+    # )
+    # print(f"найденый req = {a}")
+    # # мои реки (requirements.txt самого pyencase - отдельный git-сабмодуль, не трогаем)
+    pip_install_project(Path(__file__).parent / "pyproject.toml")
+    # самоустановка
     pip_install_project()
     # проекта реки (pip install -e .[все extras] из pyproject.toml)
 
