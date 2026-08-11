@@ -7,12 +7,12 @@ __author__ = "@dimkvin <dimkvin@ya.ru>"
 ## суповой набор
 import os
 import platform
+import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
-import re
 
 
 def is_linux() -> bool:
@@ -27,37 +27,34 @@ proj_conf: dict
 
 def proj_conf_init():
     """Инициализация конфигурации проекта
-    хаваем параметры из ./.pytools_params.yaml"""
+    хаваем параметры из ./.pyencase_conf.toml"""
 
     global proj_conf
 
     if globals().get("proj_conf", None) is None:
         # если proj_conf нет
 
-        name_file = ".pytools_params.yaml"
+        name_file = ".pyencase_conf.toml"
 
-        if not (file_yaml := Path(name_file).absolute()).exists():
+        if not (file_toml := Path(name_file).absolute()).exists():
             # если рядом нет то выше где-то
-            if not (file_yaml := Path(f"../{name_file}").absolute()).exists():
+            if not (file_toml := Path(f"../{name_file}").absolute()).exists():
                 # даже выше нету
                 proj_conf = {}
                 return proj_conf
 
         shell.print(
-            f"Обнаружена конфигурация проекта: {file_yaml}",
+            f"Обнаружена конфигурация проекта: {file_toml}",
             shell.palette.Yellow,
             shell.fillers.caption,
         )
 
-        import yaml  # pyright: ignore[reportMissingModuleSource]
+        import tomllib
+        # в стандартной библиотеке с Python 3.11 - отдельный пакет не нужен
 
-        with open(
-            str(file_yaml),
-            "r",
-            encoding="utf-8",
-        ) as file:
-            # грузим в proj
-            proj_conf = yaml.safe_load(file)  # pyright: ignore[reportAny]
+        with open(str(file_toml), "rb") as file:
+            # грузим в proj (tomllib читает только байты, не текст)
+            proj_conf = tomllib.load(file)
 
         if proj_conf is None:
             proj_conf = {}
@@ -525,6 +522,40 @@ def pip_install_requiments(
 
 
 @print_doc_and_result
+def pip_install_pyproject(
+    path_to_pyproject: Path = Path("pyproject.toml"),
+    venv_dir: Path = Path(".venv"),
+):
+    """Установка/обновление всего из pyproject.toml - [project.dependencies] +
+    все группы [project.optional-dependencies] (у нас пока только "dev").
+    Пришло на смену requirements.txt/requirements-dev.txt - формат, который
+    понимают и pip (напрямую как список пакетов), и uv."""
+
+    import tomllib
+
+    with open(str(path_to_pyproject.absolute()), "rb") as file:
+        pyproject = tomllib.load(file)
+
+    project = pyproject.get("project", {})
+
+    deps: list[str] = list(project.get("dependencies", []))
+    for extra_deps in project.get("optional-dependencies", {}).values():
+        deps.extend(extra_deps)
+
+    if not deps:
+        return
+
+    print(shell.palette.BBlack)
+
+    run_in_venv(
+        f"python -m pip install --no-cache-dir -U {' '.join(deps)}",
+        venv_dir,
+    )
+
+    print(shell.palette.NC)
+
+
+@print_doc_and_result
 def rmdir_r(del_dir: Path):
     "Удаление папки со всем содержимым"
     # работоспособность под вопросом
@@ -638,11 +669,13 @@ def fix_windows_env():
     """Автоматическое добавление путей Python Scripts и PySide6 в PATH для Windows"""
 
     import site
+
     # Список возможных папок, где pip оставляет исполняемые .exe файлы
     candidate_paths = [
-        Path(sys.executable).parent,                        # Если используется venv или Portable Python
-        Path(sys.executable).parent / "Scripts",            # Стандартная папка Scripts
-        Path(site.getuserbase()) / "Scripts",               # Пользовательская папка (AppData/Local/Python/.../Scripts)
+        Path(sys.executable).parent,  # Если используется venv или Portable Python
+        Path(sys.executable).parent / "Scripts",  # Стандартная папка Scripts
+        Path(site.getuserbase())
+        / "Scripts",  # Пользовательская папка (AppData/Local/Python/.../Scripts)
     ]
 
     current_paths = os.environ.get("PATH", "").split(os.path.pathsep)
@@ -660,7 +693,7 @@ def fix_windows_env():
 
     # Добавляем DLL PySide6 (если нужно)
     pyside_dir = Path(sys.executable).parent / "Lib" / "site-packages" / "PySide6"
-    if pyside_dir.exists(): #and hasattr(os, "add_dll_directory"):
+    if pyside_dir.exists():  # and hasattr(os, "add_dll_directory"):
         try:
             os.add_dll_directory(str(pyside_dir))
         except Exception:
@@ -668,6 +701,7 @@ def fix_windows_env():
     # 1 # стандартный "воркэраунд" (обходной путь), который заставляет
     # Windows и Python увидеть скрытые внутри пакета файлы Qt
     # и успешно их подгрузить.
+
 
 ############ ======================== COMPILE START ======================== ############
 
@@ -1660,6 +1694,13 @@ def pack_from_nuitka(debug=False):
         "--noinclude-unittest-mode=nofollow",
     ]
 
+    for module_name in proj_conf.get("nofollow_import_to") or []:
+        # тяжёлые/неиспользуемые в рантайме зависимости - см. коммент к ключу
+        # nofollow_import_to в .pyencase_conf.toml (например openpyxl - MSVC
+        # давится компиляцией сгенерированного openpyxl.chart.axis.c, "out of
+        # heap space in pass 2", а сам пакет нигде реально не используется)
+        compile_args.append(f"--nofollow-import-to={module_name}")
+
     if debug:
         compile_args.extend(
             [
@@ -1708,9 +1749,9 @@ def upgrade():
         a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
     )
     print(f"найденый req = {a}")
-    # мои реки
-    pip_install_requiments()
-    # проекта реки
+    # мои реки (requirements.txt самого pyencase - отдельный git-сабмодуль, не трогаем)
+    pip_install_pyproject()
+    # проекта реки (pyproject.toml - dependencies + все optional-dependencies)
 
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
 
@@ -2068,7 +2109,7 @@ def load_gitignore(root_path: Path) -> list:
 
 def is_ignored_by_gitignore(rel_path: Path, patterns: list) -> bool:
     """Проверяет, попадает ли путь под паттерны .gitignore"""
-    
+
     import fnmatch
 
     path_str = str(rel_path)
@@ -2394,11 +2435,11 @@ def main(args: list[str]):
     global proj_conf
 
     proj_conf = proj_conf_init()
-    # Читаем yaml с параметрами проекта
+    # Читаем toml с параметрами проекта
 
     if proj_conf == {}:
         shell.print(
-            "Не найден файл конфигурации проекта .pytools_params.yaml",
+            "Не найден файл конфигурации проекта .pyencase_conf.toml",
             shell.palette.BIRed,
             shell.fillers.warning,
         )
@@ -2694,7 +2735,7 @@ def main(args: list[str]):
                 Path(args[4]) if len(args) > 4 else Path(),
             )
 
-        case "help" | "HELP" | "НЕГР" | _ :
+        case "help" | "HELP" | "НЕГР" | _:
             shell.print(
                 "Использование:\npython3 -m tools.pyencase [аргумент]\t\n\t- более общий случай\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
                 "\nВозможные аргументы:\n"
