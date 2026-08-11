@@ -1,5 +1,0 @@
-pyyaml
-qrcode
-pygit2
-PyInstaller
-Nuitka

@@ -1,0 +1,110 @@
+# Пример pyproject.toml для проекта, использующего tools/pyencase (как git-сабмодуль).
+#
+# pyencase не читает отдельный свой конфиг-файл - он берёт всё из [project]
+# (стандартные PEP 621 поля - то, что понимают pip/uv/любой build-backend) и из
+# [tool.pyencase] (всё специфичное для самого pyencase - конвертация .ui, сборка
+# Nuitka'й и т.п., не имеет отношения к стандартной схеме pyproject.toml). См.
+# proj_conf_init() в __main__.py - обе таблицы расплющиваются в один plain-словарь
+# proj_conf, так что например [tool.pyencase] icon = "..." читается как
+# proj_conf["icon"], а [project] name = "..." - как proj_conf["modname"].
+
+[project]
+name = "myproject"
+# имя python-пакета (proj_conf["modname"]) - предполагается, что живёт в
+# <src_path>/<name>/ (см. ниже)
+version = "0.0.1"
+# версия сборки - pyencase проставляет её в <src_path>/<name>/__init__.py.__version__
+# при каждой сборке (см. pack_from_nuitka/pack_from_pyinstaller*)
+description = "Одна строка о проекте"
+readme = "README.md"
+license = { file = "LICENSE.txt" }
+requires-python = ">=3.11"
+
+authors = [
+    { name = "Имя Фамилия (@telegram)", email = "mail@example.com" },
+    # можно несколько - pyencase сам соберёт из них текст для "об авторе"/QR
+    # (см. _author_bio_from_project) - отдельного поля под это в [tool.pyencase]
+    # НЕТ и не нужно, дублировать имя/почту в двух местах незачем
+]
+
+dependencies = [
+    # обычные зависимости проекта - pyencase умеет ставить/обновлять их через
+    # `python -m tools.pyencase upgrade` (см. pip_install_project - обычный
+    # `pip install -e .[extras]`, ничего специального)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    # необязательные группы зависимостей - upgrade ставит вообще все группы разом
+]
+
+[project.scripts]
+myproject = "myproject.__main__:main"
+# необязательно, но раз уж [build-system] ниже даёт полноценно устанавливаемый
+# пакет - удобно сразу получить консольную команду `myproject` после pip install
+
+[project.urls]
+# стандартные ключи, которые понимает PyPI - см.
+# https://packaging.python.org/en/latest/specifications/well-known-project-urls/
+Author = "https://t.me/yourname"
+# ссылка, которую покажет QR-код в консоли (см. print_author_info) - берётся
+# ИМЕННО из этого ключа, остальные - просто метаданные пакета
+Homepage = "https://git.example.com/you/myproject"
+Repository = "https://git.example.com/you/myproject.git"
+Issues = "https://git.example.com/you/myproject/issues"
+
+[build-system]
+# нужен, только если хотите, чтобы `pip install .`/`pip install -e .` реально
+# работал (поставить проект как обычный python-пакет) - если это не нужно
+# (например весь дистрибутив - это Nuitka/PyInstaller экзешник, а не pip-пакет),
+# можно эту секцию не добавлять вовсе - тогда pip_install_project() в pyencase
+# ничего не сможет поставить (упадёт с понятной ошибкой pip'а), используйте
+# тогда только requirements.txt-based зависимости pyencase-tools'ов, если такие есть
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/myproject"]
+# если проект тоже зависит от отдельного git-сабмодуля (как barriator зависит от
+# shared) - добавьте его сюда тоже: packages = ["src/myproject", "src/shared"]
+
+# ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
+# того, как уже открывали его подтаблицу [tool.pyencase.convert_ui] - поэтому все
+# ПРЯМЫЕ ключи [tool.pyencase] идут одним блоком, а [tool.pyencase.convert_ui] -
+# только в самом конце файла (или секции)
+
+[tool.pyencase]
+# ---- обязательные для большинства команд ----
+
+homename = "MyProject"
+# имя корневой папки проекта (как она называется на диске/в репозитории) - НЕ то же
+# самое что [project].name: например homename="Barriator", name="barriator" -
+# используется в имени выходного файла сборки (Barriator_0.1.0.exe)
+
+src_path = "src"
+# папка с исходниками проекта - так же это папка с файлами регистрации плагинов
+# QtDesigner'а (пример: https://doc.qt.io/qtforpython-6/examples/example_designer_taskmenuextension.html
+# ФАЙЛЫ РЕГИСТРАЦИИ ДОЛЖНЫ БЫТЬ НАЗВАНЫ "register*.py", иначе дизайнер их не видит)
+
+icon = "design/resources/icon.ico"
+# иконка программы - для Nuitka/PyInstaller (--windows-icon-from-ico/--linux-icon)
+
+# ---- нужны только Nuitka-сборке (make/make_nuitka_debug) ----
+
+nofollow_import_to = [
+    # список пакетов/модулей для --nofollow-import-to= - тяжёлые опциональные
+    # зависимости (обычно за ленивыми импортами внутри неиспользуемых веток кода),
+    # которые не нужно/нельзя компилировать в сборку. Пример из практики: openpyxl -
+    # MSVC не осиливает компиляцию сгенерированного openpyxl.chart.axis.c
+    # ("compiler is out of heap space in pass 2")
+]
+
+# ---- нужна только команде convert_ui - см. предупреждение про порядок выше ----
+
+[tool.pyencase.convert_ui]
+# словарь {ui_dir: dest_ui_dir} - конвертация Qt Designer .ui в .py (pyside6-uic).
+# инструмент берёт из папки <ui_dir>/*.ui (не рекурсивно) и кладёт в <dest_ui_dir>/,
+# там же ищет *.qrc и конвертирует. можно указать и конкретный файл вместо папки
+"design" = "src/myproject/ui_src"
+"design/panels" = "src/myproject/panels/ui_src"

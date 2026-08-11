@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "1.0.1"
+__version__ = "2.0.0"
 __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
@@ -25,16 +25,40 @@ def is_linux() -> bool:
 proj_conf: dict
 
 
+def _author_bio_from_project(project: dict) -> str:
+    """Собрать текст "об авторе" из [project].authors (PEP 621 - list[{name,
+    email}]) - без отдельного дублирующего поля в [tool.pyencase]."""
+
+    lines = []
+
+    for author in project.get("authors", []):
+        name = author.get("name", "")
+        email = author.get("email")
+        lines.append(f"{name} <{email}>" if email else name)
+
+    return "\n".join(lines)
+
+
 def proj_conf_init():
-    """Инициализация конфигурации проекта
-    хаваем параметры из ./.pyencase_conf.toml"""
+    """Инициализация конфигурации проекта - хаваем параметры из ./pyproject.toml:
+    [project] (стандартные PEP 621 поля - name/version/authors/urls/...) +
+    [tool.pyencase] (всё специфичное для этого инструмента - icon/homename/
+    convert_ui/...), см. example_pyproject.toml рядом с этим файлом - полный
+    пример со всеми полями и комментарием на каждое.
+
+    Расплющиваем обе таблицы в один плоский словарь (proj_conf["homename"], а не
+    proj_conf["tool"]["pyencase"]["homename"]) - так все обращения к proj_conf[...]
+    по всему модулю остаются короткими и не знают о том, откуда именно взялось
+    значение. author_bio/author_src - исключение: их в [tool.pyencase] нет вовсе,
+    они всегда ВЫВОДЯТСЯ из [project].authors/[project].urls.Author, чтобы кто
+    автор проекта не приходилось писать в двух разных местах."""
 
     global proj_conf
 
     if globals().get("proj_conf", None) is None:
         # если proj_conf нет
 
-        name_file = ".pyencase_conf.toml"
+        name_file = "pyproject.toml"
 
         if not (file_toml := Path(name_file).absolute()).exists():
             # если рядом нет то выше где-то
@@ -53,14 +77,25 @@ def proj_conf_init():
         # в стандартной библиотеке с Python 3.11 - отдельный пакет не нужен
 
         with open(str(file_toml), "rb") as file:
-            # грузим в proj (tomllib читает только байты, не текст)
-            proj_conf = tomllib.load(file)
+            # tomllib читает только байты, не текст
+            pyproject = tomllib.load(file)
 
-        if proj_conf is None:
+        project = pyproject.get("project", {})
+        pyencase_conf = pyproject.get("tool", {}).get("pyencase", {})
+
+        if not project and not pyencase_conf:
             proj_conf = {}
         else:
+            proj_conf = {
+                "modname": project.get("name"),
+                "version": project.get("version"),
+                **pyencase_conf,
+                "author_bio": _author_bio_from_project(project),
+                "author_src": project.get("urls", {}).get("Author"),
+            }
+
             global __author__
-            __author__ = str(proj_conf["__author__"])
+            __author__ = proj_conf["author_bio"] or __author__
 
     return proj_conf
 
@@ -491,19 +526,6 @@ def ensure_venv(venv_folder: Path = Path(".venv")) -> bool:
             return False
 
 
-def get_git_callbacks(token):
-    "Получить гитовский callback"
-
-    import pygit2 as git
-
-    credentials = git.UserPass(token, token)  # Пароль не нужен, если используется токен
-    callbacks_with_no_tls = git.RemoteCallbacks(credentials=credentials)
-    callbacks_with_no_tls.certificate_check = lambda *_: True
-    # Отключаем SSL (небезопасно!)
-
-    return callbacks_with_no_tls
-
-
 @print_doc_and_result
 def pip_install_requiments(
     path_to_requirements: Path = Path("requirements.txt"),
@@ -522,66 +544,35 @@ def pip_install_requiments(
 
 
 @print_doc_and_result
-def pip_install_pyproject(
+def pip_install_project(
     path_to_pyproject: Path = Path("pyproject.toml"),
     venv_dir: Path = Path(".venv"),
 ):
-    """Установка/обновление всего из pyproject.toml - [project.dependencies] +
-    все группы [project.optional-dependencies] (у нас пока только "dev").
-    Пришло на смену requirements.txt/requirements-dev.txt - формат, который
-    понимают и pip (напрямую как список пакетов), и uv."""
+    """Установка/обновление проекта как editable-пакета - стандартный
+    `pip install -e ".[extra1,extra2,...]"` (все группы [project.optional-
+    dependencies] разом, у нас пока только "dev"), а не ручной разбор [project.
+    dependencies] на список имён - так pip/build-backend сам разбирается с
+    версиями/маркерами окружения, как для любого нормального пакета.
+    Пришло на смену requirements.txt/requirements-dev.txt."""
 
     import tomllib
+
+    project_dir = path_to_pyproject.absolute().parent
 
     with open(str(path_to_pyproject.absolute()), "rb") as file:
         pyproject = tomllib.load(file)
 
-    project = pyproject.get("project", {})
-
-    deps: list[str] = list(project.get("dependencies", []))
-    for extra_deps in project.get("optional-dependencies", {}).values():
-        deps.extend(extra_deps)
-
-    if not deps:
-        return
+    extras = list(pyproject.get("project", {}).get("optional-dependencies", {}))
+    extras_suffix = f"[{','.join(extras)}]" if extras else ""
 
     print(shell.palette.BBlack)
 
     run_in_venv(
-        f"python -m pip install --no-cache-dir -U {' '.join(deps)}",
+        f'python -m pip install --no-cache-dir -U -e "{project_dir}{extras_suffix}"',
         venv_dir,
     )
 
     print(shell.palette.NC)
-
-
-@print_doc_and_result
-def rmdir_r(del_dir: Path):
-    "Удаление папки со всем содержимым"
-    # работоспособность под вопросом
-
-    for root, dirs, files in del_dir.walk(False):
-        for dir in dirs:
-            rmdir_r(Path(root / dir))
-        for file in files:
-            (root / file).unlink(True)
-
-    if del_dir.is_file():
-        del_dir.unlink(True)
-    elif del_dir.is_dir():
-        del_dir.rmdir()
-
-
-def parent_dir_search(dir: Path, parent_name: str):
-    "поиск директории по имени в родительских каталогах"
-
-    parent_path = None
-
-    for parent in dir.absolute().parents:
-        if parent.name == parent_name:
-            parent_path = parent
-
-    return parent_path  # next(dir.parent.rglob(parent_name), None)
 
 
 def print_author_info(author_info: str | None = None, author_src: str | None = None):
@@ -592,7 +583,7 @@ def print_author_info(author_info: str | None = None, author_src: str | None = N
     if author_src is None:
         author_src = str(proj_conf["author_src"])
     if author_info is None:
-        author_info = str(proj_conf["__author__"])
+        author_info = str(proj_conf["author_bio"])
 
     shell.print(author_info, shell.palette.BIWhite, shell.fillers.caption)
 
@@ -1696,7 +1687,7 @@ def pack_from_nuitka(debug=False):
 
     for module_name in proj_conf.get("nofollow_import_to") or []:
         # тяжёлые/неиспользуемые в рантайме зависимости - см. коммент к ключу
-        # nofollow_import_to в .pyencase_conf.toml (например openpyxl - MSVC
+        # nofollow_import_to в pyproject.toml [tool.pyencase] (например openpyxl - MSVC
         # давится компиляцией сгенерированного openpyxl.chart.axis.c, "out of
         # heap space in pass 2", а сам пакет нигде реально не используется)
         compile_args.append(f"--nofollow-import-to={module_name}")
@@ -1750,8 +1741,8 @@ def upgrade():
     )
     print(f"найденый req = {a}")
     # мои реки (requirements.txt самого pyencase - отдельный git-сабмодуль, не трогаем)
-    pip_install_pyproject()
-    # проекта реки (pyproject.toml - dependencies + все optional-dependencies)
+    pip_install_project()
+    # проекта реки (pip install -e .[все extras] из pyproject.toml)
 
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
 
@@ -2429,30 +2420,25 @@ def main(args: list[str]):
         return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
         # пускаем себя
 
-    _ = ensure_mod("pyyaml", venv_dir)
-    # ставим читалку
-
     global proj_conf
 
     proj_conf = proj_conf_init()
-    # Читаем toml с параметрами проекта
+    # Читаем toml с параметрами проекта (в стандартной библиотеке, ставить нечего)
 
     if proj_conf == {}:
         shell.print(
-            "Не найден файл конфигурации проекта .pyencase_conf.toml",
+            "Не найден файл конфигурации проекта pyproject.toml ([project]/[tool.pyencase])",
             shell.palette.BIRed,
             shell.fillers.warning,
         )
 
         return 1
 
-    __author__ = proj_conf["__author__"]
-
-    home_dir = parent_dir_search(self, proj_conf["homename"])
+    __author__ = proj_conf["author_bio"]
 
     if len(args) < 3:
-        # если не дали аргументы
-        args.append("make_full")
+        # если не дали аргументы - показываем справку, а не угадываем действие
+        args.append("help")
 
     # ======================== старт ========================
 
@@ -2489,239 +2475,6 @@ def main(args: list[str]):
             run_designer()
             convert_ui()
 
-        case "make_full":
-            # сделали venv / нашли
-
-            shell.print(
-                f"""Выполняется автоматическая загрузка исходников и сборка проекта {proj_conf["modname"]}\nЕсли что-то не так - пишите автору:\n{__author__}""",
-                shell.palette.BIWhite,
-                shell.fillers.caption,
-            )
-
-            if home_dir:
-                # ======================== скачано ========================
-
-                shell.print(
-                    f"Папка проекта найдена: {home_dir}",
-                    shell.palette.Yellow,
-                    shell.fillers.caption,
-                )
-
-                os.chdir(home_dir)
-
-                # если гит нашёл репоз!
-
-                pip_install_requiments(
-                    next(
-                        Path(__file__).absolute().parent.rglob("requirements.txt")
-                    ).absolute()
-                )
-
-                # перешли в корень проекта
-
-                if is_linux():
-                    import pygit2 as git
-
-                    repos = git.Repository(Path("."))
-
-                    shell.print(
-                        "Обновляем код", shell.palette.Cyan, shell.fillers.caption
-                    )
-
-                    try:
-                        shell.print(
-                            "Сейчас будет качаться",
-                            shell.palette.Green,
-                            shell.fillers.caption,
-                        )
-
-                        _ = repos.remotes["origin"].fetch(
-                            callbacks=get_git_callbacks(proj_conf["git_token"])
-                        )
-
-                        remote = repos.remotes["origin"]
-                        remote.fetch(
-                            callbacks=get_git_callbacks(proj_conf["git_token"])
-                        )
-
-                        # remote ref
-                        remote_ref = repos.lookup_reference(
-                            "refs/remotes/origin/master"
-                        )
-                        commit = repos.get(remote_ref.target)
-
-                        # если локальной ветки master нет — создаём
-                        try:
-                            local_ref = repos.lookup_reference("refs/heads/master")
-                        except KeyError:
-                            local_ref = repos.create_branch("master", commit)
-
-                        # переключаемся на master
-                        repos.checkout(local_ref)
-                        repos.set_head(local_ref.name)
-
-                        # жёстко синкаемся с origin/master
-                        repos.reset(commit.id, git.enums.ResetMode.HARD)
-                        repos.submodules.update(
-                            init=True,
-                            callbacks=get_git_callbacks(proj_conf["git_token"]),
-                            depth=1,
-                        )
-                    except Exception as e:
-                        shell.print(
-                            f"Что-то с репозиториями:\n{e}",
-                            shell.palette.BIRed,
-                            shell.fillers.warning,
-                        )
-
-                    else:
-                        shell.print(
-                            "Обоновили код",
-                            shell.palette.Cyan,
-                            shell.fillers.caption,
-                        )
-
-                # ======================== Переместились в корень проекта ========================
-
-            else:
-                # ======================== не скачано ========================
-
-                shell.print(
-                    "Корня проекта рядом нет :( , поэтому создам его в этой папке",
-                    shell.palette.Green,
-                    shell.fillers.caption,
-                )
-
-                return run_in_venv(f"python {self} download", venv_dir)
-                # пуск download: загружаем проект
-
-            # ======================== разобрались с существованием окружения ========================
-            # дальше 01
-
-            return run_in_venv(f"python {self} invenv make", venv_dir)
-            # пуск 01
-
-        case "download":
-            # ======================== загрузка проекта с гита ========================
-
-            if ensure_mod("pygit2", Path(".venv")):
-                # установка модуля pygit2
-                import pygit2 as git
-
-                if home_dir is None:
-                    # если её не существует то надо создать
-                    home_dir = Path(proj_conf["home_dir"])
-
-                if git.discover_repository(home_dir) is None:
-                    # если гит не нашёл репоз
-
-                    if home_dir.exists():
-                        # делитим папку
-                        rmdir_r(home_dir)
-
-                    shell.print(
-                        "Сейчас будет качаться, оно не зависло, просто долго качает...",
-                        shell.palette.IGreen,
-                        shell.fillers.caption,
-                    )
-
-                    git.clone_repository(
-                        proj_conf["git_url"],
-                        str(home_dir),
-                        callbacks=get_git_callbacks(proj_conf["git_token"]),
-                        depth=1,
-                    ).submodules.update(
-                        init=True,
-                        callbacks=get_git_callbacks(proj_conf["git_token"]),
-                        depth=1,
-                    )
-
-                    shell.print(
-                        "Оно наконец-то скачалось",
-                        shell.palette.Yellow,
-                        shell.fillers.caption,
-                    )
-
-                    shell.print(
-                        "Корень проекта теперь есть :)",
-                        shell.palette.Yellow,
-                        shell.fillers.caption,
-                    )
-                    # корень проекта теперь есть :)
-
-                    # rmdir_r(venv_dir)
-                    # почистили .venv # UPD сами почистят
-
-                    os.chdir(home_dir)
-                    # перешли в корень проекта
-
-                    return run_bash(
-                        f"python {next(Path().rglob('pyencase.py'), self)}",
-                    )
-                    # перезапуск в новом окружении
-
-                    # ======================== поставили всё ========================
-
-                # else:
-                # # если гит нашёл репоз
-
-                # os.chdir(repos)
-                # # перешли в корень проекта
-
-                # repos = git.Repository(Path('.'))
-
-                # shell.print(
-                #     "Обоновляем код", shell.palette.Cyan, shell.fillers.caption
-                # )
-
-                # try:
-
-                #     shell.print(
-                #         "Сейчас будет качаться",
-                #         shell.palette.Green,
-                #         shell.fillers.caption,
-                #     )
-
-                #     _ = repos.remotes["origin"].fetch(callbacks=get_git_callbacks())
-
-                #     repos.merge(
-                #         repos.lookup_reference(
-                #             "refs/remotes/origin/master"
-                #         ).target,
-                #         git.enums.MergeFavor.THEIRS,
-                #     )
-                #     # это git pull если что XD
-
-                # except Exception as e:
-
-                #     shell.print(
-                #         f"Что-то с репозиториями:\n{e}",
-                #         shell.palette.BIRed,
-                #         shell.fillers.warning,
-                #     )
-
-                # else:
-
-                #     shell.print(
-                #         "Обоновили код",
-                #         shell.palette.Cyan,
-                #         shell.fillers.caption,
-                #     )
-
-                # ======================== разобрались с гитом ========================
-
-            else:
-                # гит не поставился  проект не скачался
-
-                shell.print(
-                    f"Блинб блинский, дело труба\nПридётся качать ручками\n Н.:{shell.palette.BIPurple} git clone {proj_conf['git_url']}",
-                    shell.palette.BIRed,
-                    shell.fillers.warning,
-                )
-
-                return
-                # ======================== смерть, you loose ========================
-
         case "pack_code":
             pack_code(
                 Path(args[3]) if len(args) > 3 else Path(),
@@ -2739,17 +2492,14 @@ def main(args: list[str]):
             shell.print(
                 "Использование:\npython3 -m tools.pyencase [аргумент]\t\n\t- более общий случай\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
                 "\nВозможные аргументы:\n"
-                "upgrade - обновление пакетов из всех найденых в репозитории\t\n"
-                "\t\t(и подрепозиториях) requirements`ов\t\t\n"
+                "upgrade - обновление pyencase`а (requirements.txt) и зависимостей\t\n"
+                "\t\tпроекта (pyproject.toml, pip install -e .[все extras])\t\n"
                 "make / make_nuitka - сборка проекта nuitka`й\t\t\t\n"
                 "make_nuitka_debug - сборка проекта nuitka`й для отладки в 1 файл\n"
                 "make_pyinstaller - сборка проекта pyinstaller`ом\t\t\n"
                 "make_pyinstaller_onefile - сборка проекта pyinstaller`ом в 1 файл\n"
                 "convert_ui - конвертировать qt-шные .ui в .py файлы\t\t\n"
                 "designer - запустить редактор qt-шных .ui файлов\t\t\n"
-                "make_full - полная сборка проекта с докачиванием\t\t\n"
-                "\t\tактуальной версии проекта // сыроватое\t\t\n"
-                "download - скачать проект по конфигурации\t\t\t\n"
                 "pack_code - упаковать весь код в 1 файл для удобной пересылки\t\n"
                 "unpack_code - распаковать весь код из 1 файла\t\t\t\n"
                 "help - вывод этой справки\t\t\t\t\t\n",
