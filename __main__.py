@@ -1713,11 +1713,19 @@ def pack_from_nuitka(debug=False):
             ]
         )
     else:
+        console_mode = proj_conf.get("nuitka", {}).get("windows_console_mode") or "disable"
+        """[tool.pyencase.nuitka].windows_console_mode - "disable" (по умолчанию,
+        чистое гуи: консоль не создаётся и не используется) или "attach" для
+        программ, у которых В ТОМ ЖЕ бинарнике живёт консольный режим: тогда
+        запуск из cmd/терминала печатает в РОДИТЕЛЬСКУЮ консоль, а обычный запуск
+        ярлыком по-прежнему не плодит чёрное окно. Без "attach" вывод консольных
+        подкоманд собранного exe уходит в никуда"""
+
         compile_args.extend(
             [
                 f"--product-version={str(proj_conf['version']).rsplit(' ')[0]}",
                 "--standalone",
-                "--windows-console-mode=disable",
+                f"--windows-console-mode={console_mode}",
                 "--deployment",
             ]
         )
