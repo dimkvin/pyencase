@@ -89,9 +89,16 @@ src_path = "src"
 
 icon = "design/resources/icon.ico"
 # иконка программы - для Nuitka/PyInstaller (--windows-icon-from-ico/--linux-icon)
+# и для команды installer (иконка .deb-пакета/Inno Setup инсталлятора)
 
-# ---- нужны только Nuitka-сборке (make/make_nuitka_debug) ----
+# ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
+# того, как уже открывали любую его подтаблицу - поэтому все ПРЯМЫЕ ключи
+# [tool.pyencase] (icon/homename/src_path выше) идут одним блоком СНАЧАЛА, а
+# подтаблицы (convert_ui/nuitka/installer) - уже после, в любом порядке между собой
 
+# ---- нужна только Nuitka-сборке (make/make_nuitka_debug) ----
+
+[tool.pyencase.nuitka]
 nofollow_import_to = [
     # список пакетов/модулей для --nofollow-import-to= - тяжёлые опциональные
     # зависимости (обычно за ленивыми импортами внутри неиспользуемых веток кода),
@@ -100,7 +107,7 @@ nofollow_import_to = [
     # ("compiler is out of heap space in pass 2")
 ]
 
-# ---- нужна только команде convert_ui - см. предупреждение про порядок выше ----
+# ---- нужна только команде convert_ui ----
 
 [tool.pyencase.convert_ui]
 # словарь {ui_dir: dest_ui_dir} - конвертация Qt Designer .ui в .py (pyside6-uic).
@@ -108,3 +115,33 @@ nofollow_import_to = [
 # там же ищет *.qrc и конвертирует. можно указать и конкретный файл вместо папки
 "design" = "src/myproject/ui_src"
 "design/panels" = "src/myproject/panels/ui_src"
+
+# ---- нужна только команде installer (.deb на linux / Inno Setup .exe на windows) ----
+
+[tool.pyencase.installer]
+vendor_data_dirs = [
+    # список папок (относительно корня репозитория) с "заводскими" данными
+    # (конфиги/темы/шрифты/etc), которые должны поехать READ-ONLY рядом с
+    # собранным бинарником (installer их не распаковывает в per-user конфиг сам -
+    # это должен сделать сам проект при первом старте, читая их оттуда же, откуда
+    # их взял бы и в dev-режиме). Пример - у Barriator это ["settings"]
+    # (settings/configs/conf.db, settings/themes, settings/fonts)
+]
+
+vendor_exclude = [
+    # glob-паттерны файлов, которые НЕ достойны заводской копии (обычно дев-
+    # исходники/документация, которые собранному приложению не нужны) - например
+    # "*.yaml" (исходники для генерации бинарного конфига), "readme.txt". Служебный
+    # .git любого сабмодуля внутри vendor_data_dirs исключается всегда, без этого списка
+]
+
+vendor_org = "MyCompany"
+# организация-издатель: {app}\<vendor_org>\<homename> на Windows (Program Files),
+# /opt/<vendor_org.lower()>/<name> на Linux - необязательно, по умолчанию homename
+
+# app_id_guid = "19BF03D0-B9B3-4C90-8509-FE4E0AA7B82F"
+# GUID для Inno Setup AppId - НЕОБЯЗАТЕЛЬНО: если не задать, pyencase сам выведет
+# стабильный GUID из homename (см. _stable_app_id_guid) - одинаковый между
+# сборками ОДНОГО и того же проекта, руками генерировать не нужно. Задавайте явно,
+# только если у проекта уже есть более ранние инсталляции со СВОИМ ранее
+# захардкоженным GUID (иначе апдейт сломается у тех, кто уже поставил старую сборку)
