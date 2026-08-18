@@ -144,7 +144,8 @@ vendor_exclude = [
 
 vendor_org = "MyCompany"
 # организация-издатель: {app}\<vendor_org>\<homename> на Windows (Program Files),
-# /opt/<vendor_org.lower()>/<name> на Linux - необязательно, по умолчанию homename
+# /opt/<vendor_org>/<name> на Linux (регистр как задан здесь, не приводится к
+# нижнему) - необязательно, по умолчанию homename
 
 # app_id_guid = "19BF03D0-B9B3-4C90-8509-FE4E0AA7B82F"
 # GUID для Inno Setup AppId - НЕОБЯЗАТЕЛЬНО: если не задать, pyencase сам выведет

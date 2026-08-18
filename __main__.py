@@ -1794,7 +1794,7 @@ def _copy_vendor_data(destination_root: Path):
 
 
 def _vendor_org() -> str:
-    "org-папка установки ({app}\\<vendor_org> на винде, /opt/<vendor_org.lower()> на линуксе) - см. vendor_org в конфиге"
+    "org-папка установки ({app}\\<vendor_org> на винде, /opt/<vendor_org> на линуксе) - см. vendor_org в конфиге"
 
     return str(proj_conf["installer"].get("vendor_org") or proj_conf["homename"])
 
@@ -1870,7 +1870,13 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     названии файла, как кладёт Nuitka) - не полагаемся только на diff dpkg, симлинк
     /usr/bin/<пакет> при этом тоже не нужно переписывать на новый путь при апдейте."""
 
-    vendor_org = _vendor_org().lower()
+    vendor_org = _vendor_org()
+    # БЕЗ .lower(): раньше принудительно приводили к нижнему регистру, следуя
+    # обычаю Linux-пакетов класть вендорскую папку строчными - но vendor_org это
+    # БРЕНД (см. app.setOrganizationName("Valcom") в barriator/app.py, тот же
+    # регистр везде в репозитории), Debian Policy строчных для /opt не требует
+    # (обязателен нижний регистр только у самого имени .deb-пакета - package_name
+    # ниже, его не трогаем)
     package_name = str(proj_conf["modname"])
     version = str(proj_conf["version"])
     arch = _debian_arch()
@@ -2856,7 +2862,19 @@ def main(args: list[str]):
         case "upgrade":
             upgrade()
 
-        case "make" | "make_nuitka":
+        case "make":
+            # дефолтный залповый путь - "хочу готовый пакет, не буду разбираться,
+            # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
+            # Раздельные шаги (build/installer) остаются для тех, кому нужно
+            # тормознуть между ними (проверить сборку до упаковки и т.п.)
+            upgrade()
+            set_mod_meta()
+            pack_from_nuitka()
+            install_package()
+
+        case "build" | "make_nuitka":
+            # только компиляция - без упаковки в системный пакет (см. "make" выше
+            # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом
             upgrade()
             set_mod_meta()
             pack_from_nuitka()
@@ -2905,7 +2923,8 @@ def main(args: list[str]):
                 "\nВозможные аргументы:\n"
                 "upgrade - обновление pyencase`а (requirements.txt) и зависимостей\t\n"
                 "\t\tпроекта (pyproject.toml, pip install -e .[все extras])\t\n"
-                "make / make_nuitka - сборка проекта nuitka`й\t\t\t\n"
+                "make - залпом: build + installer (готовый пакет за 1 команду)\t\n"
+                "build / make_nuitka - только сборка проекта nuitka`й, без упаковки\n"
                 "make_nuitka_debug - сборка проекта nuitka`й для отладки в 1 файл\n"
                 "make_pyinstaller - сборка проекта pyinstaller`ом\t\t\n"
                 "make_pyinstaller_onefile - сборка проекта pyinstaller`ом в 1 файл\n"
