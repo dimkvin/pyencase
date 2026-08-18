@@ -2948,13 +2948,13 @@ def main(args: list[str]):
             )
 
 
-def run():
+def cli_entrypoint():
     "точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) - main() ждёт argv руками, а не через параметры"
 
     main(sys.argv)
 
 
 if __name__ == "__main__":
-    run()
+    cli_entrypoint()
 
 ######################## ======================== MAIN END ======================== ########################

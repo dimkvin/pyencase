@@ -17,7 +17,7 @@ dependencies = [
 Author = "https://t.me/Dimkvin"
 
 [project.scripts]
-pyencase = "pyencase.__main__:run"
+pyencase = "pyencase.__main__:cli_entrypoint"
 
 [build-system]
 requires = ["setuptools>=61"]
