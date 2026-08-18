@@ -14,6 +14,14 @@ from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
 
+for _stream in (sys.stdout, sys.stderr):
+    # без консоли (лог в файл, pipe, CI) Windows подставляет вместо UTF-8 текущую
+    # ANSI-кодовую страницу (напр. cp1251) - shell.print ниже печатает не только
+    # кириллицу, но и рамки из box-drawing символов, которых там нет -
+    # UnicodeEncodeError и падение сборки посреди самого первого вывода
+    if _stream is not None and (_stream.encoding or "").lower() != "utf-8":
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def is_linux() -> bool:
     "Это линукс?"
