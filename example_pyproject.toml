@@ -132,7 +132,7 @@ vendor_data_dirs = [
     # собранным бинарником (installer их не распаковывает в per-user конфиг сам -
     # это должен сделать сам проект при первом старте, читая их оттуда же, откуда
     # их взял бы и в dev-режиме). Пример - у Barriator это ["settings"]
-    # (settings/configs/conf.db, settings/themes, settings/fonts)
+    # (settings/configs/конфигурация.db, settings/themes, settings/fonts)
 ]
 
 vendor_exclude = [

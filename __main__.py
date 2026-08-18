@@ -1806,7 +1806,7 @@ def install_package():
     Setup (.exe) на windows (Program Files\\<vendor_org>\\<Имя>) - требует секцию
     [tool.pyencase.installer] в pyproject.toml проекта (см.
     example_pyproject.toml). vendor_data_dirs (например settings/ у Barriator -
-    conf.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
+    конфигурация.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
     досевает уже само приложение при первом старте - это забота самого проекта,
     не installer'а."""
 
