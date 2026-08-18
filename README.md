@@ -29,3 +29,35 @@ python -m tools.pyencase build
 python -m tools.pyencase installer
 python -m tools.pyencase help
 ```
+
+### git-сабмодули проекта
+
+`upgrade` (а значит и `make`/`build`/...) сам зовёт `sync` первым делом - докачивает
+и обновляет git-сабмодули проекта (`.gitmodules`), включая недокачанные/прерванные
+клоны. Если системный `git` есть в PATH - используется он (`git submodule update
+--init --recursive`). Если git`а нет - тот же результат через
+[dulwich](https://www.dulwich.io/) (чистый Python, внешнего git не требует):
+
+```
+pip install pyencase[nogit]
+```
+
+Синхронизировать сабмодули отдельно, без остального `upgrade`, можно командой
+`pyencase sync`. У проекта без сабмодулей (нет `.gitmodules`) это не заметно вообще.
+
+### output_dir - куда класть сборку
+
+По умолчанию всё (Nuitka `--output-dir`, `.dist`, `.deb`/Inno Setup инсталлятор)
+складывается в `./output`. Переопределить - `output_dir` прямым ключом в
+`[tool.pyencase]` (см. `example_pyproject.toml`):
+
+```toml
+[tool.pyencase]
+output_dir = "dist"
+```
+
+### Лог
+
+С момента, когда pyencase находит `pyproject.toml` проекта, весь вывод дублируется
+(без ANSI-цветов) в `<корень_проекта>/output/pyencase.log` - удобно смотреть, что
+происходило, если сборка упала посреди длинного вывода Nuitka/pip.

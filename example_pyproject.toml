@@ -91,10 +91,15 @@ icon = "design/resources/icon.ico"
 # иконка программы - для Nuitka/PyInstaller (--windows-icon-from-ico/--linux-icon)
 # и для команды installer (иконка .deb-пакета/Inno Setup инсталлятора)
 
+# output_dir = "output"
+# НЕОБЯЗАТЕЛЬНО - куда класть всё, что pyencase собирает (Nuitka --output-dir,
+# итоговый .dist, .deb/Inno Setup инсталлятор). По умолчанию "output"
+
 # ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
 # того, как уже открывали любую его подтаблицу - поэтому все ПРЯМЫЕ ключи
-# [tool.pyencase] (icon/homename/src_path выше) идут одним блоком СНАЧАЛА, а
-# подтаблицы (convert_ui/nuitka/installer) - уже после, в любом порядке между собой
+# [tool.pyencase] (icon/homename/src_path/output_dir выше) идут одним блоком
+# СНАЧАЛА, а подтаблицы (convert_ui/nuitka/installer) - уже после, в любом
+# порядке между собой
 
 # ---- нужна только Nuitka-сборке (make/make_nuitka_debug) ----
 

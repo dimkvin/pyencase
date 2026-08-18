@@ -11,6 +11,16 @@ dependencies = [
     "qrcode",
     "PyInstaller",
     "Nuitka",
+    "colorama",
+    # раньше был только транзитивной зависимостью (через qrcode/PyInstaller) -
+    # теперь shell.print сам зовёт colorama.init(), нужен явно, а не по случайности
+]
+
+[project.optional-dependencies]
+nogit = [
+    "dulwich",
+    # чистый Python git - фолбэк для sync_submodules(), когда системного git нет
+    # в PATH (по умолчанию не ставится - обычному пользователю с git не нужен)
 ]
 
 [project.urls]

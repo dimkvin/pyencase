@@ -5,10 +5,14 @@ __version__ = "0.1.1"
 __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
+import math
 import os
 import platform
 import re
+import shutil
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +25,17 @@ for _stream in (sys.stdout, sys.stderr):
     # UnicodeEncodeError и падение сборки посреди самого первого вывода
     if _stream is not None and (_stream.encoding or "").lower() != "utf-8":
         _stream.reconfigure(encoding="utf-8", errors="replace")
+
+try:
+    import colorama
+
+    colorama.init()
+    # без этого ANSI-цвета shell.print ниже на голом cmd.exe (без VT100) печатаются
+    # как есть - буквально "\x1b[0;33m" посреди текста, выглядит как будто вывод
+    # оборван/сломан. colorama транслирует их в нативные вызовы консоли на Windows,
+    # на Linux/современных терминалах это уже no-op (там ANSI и так работает)
+except ImportError:
+    pass
 
 
 def is_linux() -> bool:
@@ -75,6 +90,10 @@ def proj_conf_init():
                 proj_conf = {}
                 return proj_conf
 
+        shell.enable_file_log(file_toml.parent / "output" / "pyencase.log")
+        # лог-файл включаем до первого же print, поэтому путь не берём из
+        # output_dir - тот читается из [tool.pyencase] чуть НИЖЕ, ещё не готов
+
         shell.print(
             f"Обнаружена конфигурация проекта: {file_toml}",
             shell.palette.Yellow,
@@ -101,6 +120,7 @@ def proj_conf_init():
                 **pyencase_conf,
                 "author_bio": _author_bio_from_project(project),
                 "author_src": project.get("urls", {}).get("Author"),
+                "project_dir": str(file_toml.parent),
             }
 
             global __author__
@@ -188,13 +208,32 @@ class shell:
         caption: str = "\t======\t"
         warning: str = "\t!!!!!!\t"
 
+    _log_file = None
+    _ansi_re = re.compile(r"\033\[[0-9;]*m")
+
+    @staticmethod
+    def enable_file_log(path: Path):
+        """Начать дублировать весь shell.print ещё и в файл (см. proj_conf_init -
+        включается сразу, как только известен корень проекта, до первого же print).
+        Цвета (ANSI-коды) в файл не пишем - там от них никакого толку, только мусор"""
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shell._log_file = open(path, "a", encoding="utf-8")
+        shell._log_file.write(f"\n===== {datetime.now()} =====\n")
+        shell._log_file.flush()
+
     @staticmethod
     def print(text: str, color: str = "", fillers: str = ""):
-        "Красивая печать в коммандной строке"
+        "Красивая печать в коммандной строке + дублирование в файл лога, если он включён"
         for sto4ka in str(text).splitlines():
-            print(
-                f"{color}{datetime.now()}|{fillers}{sto4ka}{color}{fillers}{shell.palette.NC}"
-            )
+            line = f"{color}{datetime.now()}|{fillers}{sto4ka}{color}{fillers}{shell.palette.NC}"
+            print(line)
+
+            if shell._log_file is not None:
+                shell._log_file.write(shell._ansi_re.sub("", line) + "\n")
+                shell._log_file.flush()
+                # flush сразу - сборка может упасть где-то посреди, лог всё равно
+                # должен показать, что успело произойти ДО падения
 
 
 _print_doc_and_result_tabs = -1
@@ -1149,7 +1188,7 @@ def pack_from_nuitka(debug=False):
         # though. Defaults to '<program_name>.bin' on this
         # platform.
         #
-        "--output-dir=output",
+        f"--output-dir={_output_dir()}",
         # Specify where intermediate and final output files
         # should be put. The DIRECTORY will be populated with
         # build folder, dist folder, binaries, etc. Defaults to
@@ -1676,7 +1715,7 @@ def pack_from_nuitka(debug=False):
         "--assume-yes-for-downloads",
         f"--output-filename={proj_conf['homename']}_{proj_conf['version']}."
         + ("bin" if is_linux() else "exe"),
-        "--output-dir=output",
+        f"--output-dir={_output_dir()}",
         f"--windows-icon-from-ico={proj_conf['icon']}",
         f"--linux-icon={proj_conf['icon']}",
         # "--company-name=VALCOM",
@@ -1748,10 +1787,16 @@ def pack_from_nuitka(debug=False):
 ############ ======================== INSTALLER START ======================== ############
 
 
-def _dist_dir() -> Path:
-    "Nuitka --standalone сложила сюда сборку (см. pack_from_nuitka) - output/<имя_пакета>.dist"
+def _output_dir() -> Path:
+    "куда класть всё, что pyencase собирает - output_dir в [tool.pyencase] (по умолчанию 'output')"
 
-    return Path("output") / f"{proj_conf['modname']}.dist"
+    return Path(str(proj_conf.get("output_dir") or "output"))
+
+
+def _dist_dir() -> Path:
+    "Nuitka --standalone сложила сюда сборку (см. pack_from_nuitka) - <output_dir>/<имя_пакета>.dist"
+
+    return _output_dir() / f"{proj_conf['modname']}.dist"
 
 
 def find_executable(dist_dir: Path, homename: str, extension: str) -> Path:
@@ -1844,7 +1889,7 @@ def install_package():
         )
         return 1
 
-    output_dir = Path("output")
+    output_dir = _output_dir()
 
     if is_linux():
         package_path = _build_deb(dist_dir, output_dir)
@@ -2147,11 +2192,132 @@ def _iss_script(
 
 ############ ======================== INSTALLER END ======================== ############
 
+############ ======================== SUBMODULES START ======================== ############
+
+_SPINNER_SHADES = " .:-=+*#%@"
+"градиент яркости ASCII-заставки - от фона (пробел) до самого яркого символа"
+
+
+class AsciiSpinner:
+    """Анимированная ASCII-заставка (концентрические волны из центра, тот же
+    приём, что у пиксельного Sonar в самом Barriator) - показывается на время
+    долгой ТИХОЙ операции (без параллельного вывода в тот же терминал - иначе
+    кадры будут наезжать на чужие строки). Размер - около четверти терминала.
+
+        with AsciiSpinner("Качаем сабмодуль..."):
+            do_slow_silent_thing()
+    """
+
+    def __init__(self, text: str = "", frame_delay: float = 0.08):
+        self.text = text
+        self.frame_delay = frame_delay
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        cols, rows = shutil.get_terminal_size(fallback=(80, 24))
+        self.width = max(12, cols // 4)
+        self.height = max(6, rows // 4)
+
+    def frame(self, phase: float) -> list[str]:
+        "один кадр анимации - список строк длиной self.width, длина списка self.height"
+
+        cx, cy = self.width / 2, self.height / 2
+        max_dist = (cx**2 + cy**2) ** 0.5
+
+        lines = []
+        for y in range(self.height):
+            row = []
+            for x in range(self.width):
+                # символ терминала выше, чем широкий - *0.55 по x, чтобы волны
+                # выглядели круглыми, а не вытянутым эллипсом
+                dist = (((x - cx) * 0.55) ** 2 + (y - cy) ** 2) ** 0.5
+                wave = (math.sin((dist - phase) * 1.3) + 1) / 2
+                fade = max(0.0, 1 - dist / max_dist)
+                intensity = wave * fade
+                shade_i = min(len(_SPINNER_SHADES) - 1, int(intensity * len(_SPINNER_SHADES)))
+                row.append(_SPINNER_SHADES[shade_i])
+            lines.append("".join(row))
+
+        return lines
+
+    def __enter__(self):
+        self._thread = threading.Thread(target=self.__animate, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+
+        print(f"\033[{self.height + 1}A" + ("\033[K\n" * (self.height + 1)), end="")
+        # стираем за собой все нарисованные строки
+
+    def __animate(self):
+        phase = 0.0
+
+        print(shell.palette.ICyan + self.text)
+        print("\n" * (self.height - 1), end="")
+
+        while not self._stop.is_set():
+            print(f"\033[{self.height}A", end="")
+            for line in self.frame(phase):
+                print("\033[K" + line)
+            phase += 0.35
+            time.sleep(self.frame_delay)
+
+        print(shell.palette.NC, end="", flush=True)
+
+
+@print_doc_and_result
+def sync_submodules():
+    """Обновить и докачать git-сабмодули проекта (.gitmodules) - если найден
+    системный git, используем "git submodule update --init --recursive" (сам
+    докачивает недостающее/недокачанное), иначе (git не установлен нигде в PATH) -
+    то же самое через dulwich, чистый Python, внешнего git не требует (см.
+    "pip install pyencase[nogit]")"""
+
+    project_dir = Path(str(proj_conf.get("project_dir") or "."))
+
+    if not (project_dir / ".gitmodules").exists():
+        return True
+        # нет сабмодулей у проекта - нечего синхронизировать
+
+    if shutil.which("git"):
+        return run_bash(f'git -C "{project_dir}" submodule update --init --recursive')
+
+    return _sync_submodules_with_dulwich(project_dir)
+
+
+def _sync_submodules_with_dulwich(project_dir: Path) -> bool:
+    "то же самое, что sync_submodules, но без системного git - см. её докстринг"
+
+    try:
+        from dulwich import porcelain
+    except ImportError:
+        shell.print(
+            "В проекте есть сабмодули, а git не найден в PATH - для скачивания без "
+            'git нужен пакет dulwich: "pip install pyencase[nogit]" (или поставьте git)',
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return False
+
+    with AsciiSpinner("Качаем сабмодули (dulwich, без системного git)..."):
+        porcelain.submodule_update(str(project_dir), init=True, force=True, recursive=True)
+
+    return True
+
+
+############ ======================== SUBMODULES END ======================== ############
+
 ############ ======================== INVENV START ======================== ############
 
 
 def upgrade():
     "освежить/установить зависимости, подготовится"
+
+    sync_submodules()
 
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
@@ -2870,6 +3036,18 @@ def main(args: list[str]):
         case "upgrade":
             upgrade()
 
+        case "sync":
+            # отдельная команда для тех, кому не нужен весь upgrade() (venv/pip),
+            # а нужно только докачать/обновить git-сабмодули - upgrade() тоже
+            # зовёт sync_submodules() сама, так что перед make/build отдельно
+            # звать sync не обязательно
+            result = sync_submodules()
+            # sync_submodules() отдаёт то, что вернул её внутренний путь: bool
+            # (нет сабмодулей / dulwich-путь) или CompletedProcess (системный git) -
+            # тут нужен именно код возврата процесса, а не просто "объект не None"
+            ok = result.returncode == 0 if isinstance(result, CompletedProcess) else bool(result)
+            return 0 if ok else 1
+
         case "make":
             # дефолтный залповый путь - "хочу готовый пакет, не буду разбираться,
             # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
@@ -2930,7 +3108,10 @@ def main(args: list[str]):
                 "Использование:\npyencase [аргумент]\t\n\t- если pyencase установлен через pip (pip install pyencase)\t\t\npython3 -m tools.pyencase [аргумент]\t\n\t- если подключён сабмодулем внутри проекта (более общий случай)\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
                 "\nВозможные аргументы:\n"
                 "upgrade - обновление pyencase`а (requirements.txt) и зависимостей\t\n"
-                "\t\tпроекта (pyproject.toml, pip install -e .[все extras])\t\n"
+                "\t\tпроекта (pyproject.toml, pip install -e .[все extras]),\t\n"
+                "\t\tсама тоже зовёт sync (см. ниже)\t\n"
+                "sync - обновить/докачать git-сабмодули проекта (git, либо dulwich,\t\n"
+                "\t\tесли git не установлен - см. pip install pyencase[nogit])\t\n"
                 "make - залпом: build + installer (готовый пакет за 1 команду)\t\n"
                 "build / make_nuitka - только сборка проекта nuitka`й, без упаковки\n"
                 "make_nuitka_debug - сборка проекта nuitka`й для отладки в 1 файл\n"
