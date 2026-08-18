@@ -1,9 +1,8 @@
 [project]
 name = "pyencase"
-version = "2.0.0"
+version = "0.1.1"
 description = "Пачка инструментов для сборки проектов"
-# readme = "README.md"
-# license = { file = "LICENSE.txt" }
+readme = "README.md"
 requires-python = ">=3.11"
 authors = [
     { name = "Дмитрий (Dimkvin)", email = "dimkvin@ya.ru" },
@@ -17,9 +16,16 @@ dependencies = [
 [project.urls]
 Author = "https://t.me/Dimkvin"
 
-# [build-system]
-# requires = ["hatchling"]
-# build-backend = "hatchling.build"
+[project.scripts]
+pyencase = "pyencase.__main__:run"
 
-# [tool.hatch.build.targets.wheel]
-# packages = ["src/barriator", "src/shared"]
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["pyencase"]
+# сам пакет живёт прямо в корне этого репозитория (__init__.py/__main__.py тут же,
+# без src/pyencase/ обёртки) - иначе внутреннее "python -m tools.pyencase" внутри
+# проектов, где он подключён сабмодулем, перестало бы работать
+package-dir = { pyencase = "." }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Набор частоиспользуеммых функций для инструментов (скриптов) разработки"""
 
-__version__ = "2.0.0"
+__version__ = "0.1.1"
 __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
@@ -2927,7 +2927,7 @@ def main(args: list[str]):
 
         case "help" | "HELP" | "НЕГР" | _:
             shell.print(
-                "Использование:\npython3 -m tools.pyencase [аргумент]\t\n\t- более общий случай\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
+                "Использование:\npyencase [аргумент]\t\n\t- если pyencase установлен через pip (pip install pyencase)\t\t\npython3 -m tools.pyencase [аргумент]\t\n\t- если подключён сабмодулем внутри проекта (более общий случай)\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
                 "\nВозможные аргументы:\n"
                 "upgrade - обновление pyencase`а (requirements.txt) и зависимостей\t\n"
                 "\t\tпроекта (pyproject.toml, pip install -e .[все extras])\t\n"
@@ -2948,7 +2948,13 @@ def main(args: list[str]):
             )
 
 
-if __name__ == "__main__":
+def run():
+    "точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) - main() ждёт argv руками, а не через параметры"
+
     main(sys.argv)
+
+
+if __name__ == "__main__":
+    run()
 
 ######################## ======================== MAIN END ======================== ########################
