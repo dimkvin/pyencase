@@ -750,10 +750,9 @@ def pack_from_pyinstaller_onefile():
     вызов настроенного pyinstaller`а"""
 
     proj_conf = proj_conf_init()
-
-    if proj_conf["convert_ui"] is not None:
-        convert_ui()
-        # обновляем ui
+    # convert_ui() сюда не зовём - все пути, которыми доходят до этой функции,
+    # уже прошли через upgrade() (она теперь сама всегда зовёт convert_ui(),
+    # см. её докстринг) - повторный вызов тут просто дублировал работу
 
     icon_path = str(Path(proj_conf["icon"]).absolute())
     "Путь к иконке"
@@ -798,10 +797,7 @@ def pack_from_pyinstaller_dir():
     вызов настроенного pyinstaller`а"""
 
     proj_conf = proj_conf_init()
-
-    if proj_conf["convert_ui"] is not None:
-        convert_ui()
-        # обновляем ui
+    # convert_ui() сюда не зовём - см. тот же комментарий в pack_from_pyinstaller_onefile
 
     icon_path = str(Path(proj_conf["icon"]).absolute())
     "Путь к иконке"
@@ -851,9 +847,7 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
 def pack_from_nuitka(debug=False):
     "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
 
-    if proj_conf["convert_ui"] is not None:
-        convert_ui()
-        # обновляем ui
+    # convert_ui() сюда не зовём - см. тот же комментарий в pack_from_pyinstaller_onefile
     """
     all_nuitka_args = [
         ## Options:
