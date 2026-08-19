@@ -835,17 +835,20 @@ def pack_from_pyinstaller_dir():
     # print(shell.palette.NC)
 
 
-def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str):
-    "Интерпретация и компиляция Nuitka`ой"
+def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:
+    "Интерпретация и компиляция Nuitka`ой - True при успехе"
 
     command = ["python", "-m", "nuitka", *args, str(path_to_py)]
 
-    if run(command).returncode == 0:
+    ok = run(command).returncode == 0
+    if ok:
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
 
+    return ok
 
-def pack_from_nuitka(debug=False):
-    "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами"
+
+def pack_from_nuitka(debug=False) -> bool:
+    "Интерпретировать и скомпилировать Nuitka`ой с моими аргументами - True при успехе"
 
     # convert_ui() сюда не зовём - см. тот же комментарий в pack_from_pyinstaller_onefile
     """
@@ -1703,6 +1706,15 @@ def pack_from_nuitka(debug=False):
 
     import multiprocessing
 
+    jobs = max(1, multiprocessing.cpu_count() // 2)
+    """по ФИЗИЧЕСКИМ ядрам (логические/HT делим пополам - грубая, но обычная
+    оценка), не по multiprocessing.cpu_count() напрямую: с --lto=yes каждый
+    параллельный job компилятора (cl.exe на Windows) держит в памяти большой
+    оптимизируемый translation unit сам по себе, и с job'ом на КАЖДЫЙ логический
+    поток (12 на 6-ядерной/12-поточной машине) это реально забивало память до
+    "compiler is out of heap space in pass 2" и падения всей сборки - см. историю
+    правки"""
+
     compile_args = [
         "--follow-imports",
         "--python-flag=-O",
@@ -1718,8 +1730,7 @@ def pack_from_nuitka(debug=False):
         "--enable-plugins=pyside6",
         "--lto=yes",
         # Лучшая оптимизация
-        f"--jobs={multiprocessing.cpu_count()}",
-        # Ускоряем сборку (подставь число ядер)
+        f"--jobs={jobs}",
         ## Оптимизация размера
         "--noinclude-default-mode=error",
         "--noinclude-pytest-mode=nofollow",
@@ -1771,7 +1782,7 @@ def pack_from_nuitka(debug=False):
             ]
         )
 
-    nuitka_interpret_and_compile(
+    return nuitka_interpret_and_compile(
         Path(f"{proj_conf['src_path']}/{proj_conf['modname']}"), *compile_args
     )
 
@@ -1891,7 +1902,73 @@ def install_package():
         package_path = _build_windows_installer(dist_dir, output_dir)
 
     shell.print(f"Готово: {package_path}", shell.palette.BIGreen, shell.fillers.caption)
+
+    deploy_package(package_path)
+
     return 0
+
+
+def deploy_package(package_path: Path):
+    """скопировать готовый пакет (см. install_package) в deploy_dir из
+    [tool.pyencase] (например сетевая шара с готовыми сборками) - если он вообще
+    задан в pyproject.toml, ЕСТЬ ПРЯМО СЕЙЧАС (сеть/шара могут быть недоступны в
+    моменте - не роняем сборку из-за этого) и пользователь подтвердил копирование.
+    Любой из трёх случаев - тихо ничего не делаем, deploy_dir тут удобство, а не
+    обязательный шаг"""
+
+    deploy_dir_conf = proj_conf.get("deploy_dir")
+    if not deploy_dir_conf:
+        return
+
+    deploy_dir = Path(str(deploy_dir_conf))
+
+    if not deploy_dir.is_dir():
+        shell.print(
+            f"deploy_dir не найден или недоступен ({deploy_dir}) - копирование пропущено",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return
+
+    if not _confirm(f"Скопировать {package_path.name} в {deploy_dir}?"):
+        return
+
+    global shutil
+    import shutil
+
+    target = deploy_dir / package_path.name
+    shutil.copyfile(package_path, target)
+
+    shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+
+
+def _confirm(question: str) -> bool:
+    """простой y/n в консоли. Вне интерактивного терминала (CI, вызов из скрипта,
+    агент без stdin) - False без единого вопроса, а не зависание на input(): не
+    у кого спрашивать. isatty() - первая линия защиты, но в MSYS/git-bash на
+    Windows даже перенаправленный /dev/null иногда всё равно отвечает True - на
+    этот случай input() дополнительно обёрнут в try/except EOFError, а не падает
+    голым трейсбеком"""
+
+    if not sys.stdin.isatty():
+        shell.print(
+            f"{question} - терминал не интерактивный, пропускаем без подтверждения",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return False
+
+    try:
+        answer = input(f"{question} [y/N] ").strip().lower()
+    except EOFError:
+        shell.print(
+            f"{question} - stdin пуст, пропускаем без подтверждения",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return False
+
+    return answer in ("y", "yes", "д", "да")
 
 
 _ARCH_MAP = {"x86_64": "amd64", "aarch64": "arm64", "armv7l": "armhf"}
@@ -3058,20 +3135,25 @@ def main(args: list[str]):
             # тормознуть между ними (проверить сборку до упаковки и т.п.)
             upgrade()
             set_mod_meta()
-            pack_from_nuitka()
-            install_package()
+            if not pack_from_nuitka():
+                # раньше шли в install_package() и при упавшей компиляции - тот
+                # пытался упаковать частично собранный (или вовсе пустой) .dist,
+                # падал своей отдельной непонятной ошибкой (Inno Setup "No files
+                # found..."), а настоящая причина (сама Nuitka упала) терялась
+                return 1
+            return install_package()
 
         case "build" | "make_nuitka":
             # только компиляция - без упаковки в системный пакет (см. "make" выше
             # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом
             upgrade()
             set_mod_meta()
-            pack_from_nuitka()
+            return 0 if pack_from_nuitka() else 1
 
         case "make_nuitka_debug":
             upgrade()
             set_mod_meta()
-            pack_from_nuitka(True)
+            return 0 if pack_from_nuitka(True) else 1
 
         case "make_pyinstaller":
             upgrade()
@@ -3133,9 +3215,15 @@ def main(args: list[str]):
 
 
 def cli_entrypoint():
-    "точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) - main() ждёт argv руками, а не через параметры"
+    """точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) -
+    main() ждёт argv руками, а не через параметры.
 
-    main(sys.argv)
+    sys.exit(main(...) or 0) - main() возвращает код возврата (0/1) только у части
+    команд (installer/sync/make/build/...), у остальных implicit None; раньше
+    возврат main() тут вообще не читался - упавшая сборка (see make/build) отдавала
+    процессу код 0, как будто всё хорошо, и это было незаметно ни человеку, ни CI"""
+
+    sys.exit(main(sys.argv) or 0)
 
 
 if __name__ == "__main__":
