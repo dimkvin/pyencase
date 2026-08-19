@@ -2332,6 +2332,13 @@ def upgrade():
     pip_install_project()
     # проекта реки (pip install -e .[все extras] из pyproject.toml)
 
+    convert_ui()
+    # ДО сборки, а не отдельным ручным шагом перед ней: забыли позвать convert_ui
+    # перед make/build - и собранное приложение молча, без единой ошибки, получает
+    # УСТАРЕВШИЕ или вовсе отсутствующие ui_*.py/resources_rc.py (это сгенерированные
+    # артефакты, не под git - см. .gitignore) - просто кусок интерфейса (например
+    # иконки из .qrc) тихо не работает как надо, и понять почему - не с первого раза
+
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
 
     # ======================== разобрались с окружением ========================
@@ -2450,7 +2457,9 @@ def convert_ui():
 
     proj_conf = proj_conf_init()
 
-    file_dict: str | dict[str, str] = proj_conf["convert_ui"]
+    file_dict: str | dict[str, str] | None = proj_conf.get("convert_ui")
+    # .get(), не [] - у проекта [tool.pyencase.convert_ui] необязателен (см.
+    # example_pyproject.toml), а upgrade() теперь зовёт convert_ui() всегда
 
     if type(file_dict) is not dict:
         shell.print(
