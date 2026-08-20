@@ -5,6 +5,7 @@ __version__ = "0.1.1"
 __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
+import argparse
 import math
 import os
 import platform
@@ -348,279 +349,74 @@ def run_bash(command: str | list[str], capture: bool = False) -> CompletedProces
     )
 
 
-@print_doc_and_result
-def run_in_venv(
-    command: str, venv_dir: Path | str | None = None, capture: bool = False
-) -> CompletedProcess[str]:
-    """Запуск bash-команды в окружении
-    Аргументы:
-    command: строка или список строк - bash-команда
-    venv_dir: путь к окружению
-    capture:
-        True - захватывать вывод в CompletedProcess,
-        Fasle (default) - вывод в терминал
-    """
+def _find_uv() -> str | None:
+    """путь к uv - сначала PATH (shutil.which), потом рядом со СВОИМ интерпретатором
+    (Scripts/ на Windows, bin/ на Linux) - тот же приём, что и раньше был у
+    fix_windows_env для PySide6: pip-консольные скрипты ЭТОГО python'а не всегда
+    попадают в PATH (проверено эмпирически - именно так и оказалось на машине
+    разработки: shutil.which("uv") не находит его сразу после pip install uv,
+    хотя бинарник на месте, в Scripts рядом с sys.executable)"""
 
-    if venv_dir is None:
-        venv_dir = ".venv"
+    found = shutil.which("uv")
+    if found is not None:
+        return found
 
-    if is_linux():
-        source_name = (
-            f"source {str(Path(venv_dir).absolute() / 'bin' / 'activate')} && "
-        )
-    else:
-        # source_name = str(Path(venv_dir).absolute() / "Scripts" / "activate")
-        source_name = ""
+    scripts_dir = "bin" if is_linux() else "Scripts"
+    exe_name = "uv" if is_linux() else "uv.exe"
+    candidate = Path(sys.executable).parent / scripts_dir / exe_name
 
-    return run_bash(
-        f"{source_name}{str(command)}",
-        capture,
+    return str(candidate) if candidate.exists() else None
+
+
+def _ensure_uv_available() -> str:
+    """путь к uv - ставит его (pip install uv, обычный pip-пакет со своим
+    платформенным бинарником) в ТЕКУЩИЙ интерпретатор, если бинарника нигде не
+    нашлось. Разово, при отсутствии - не спрашивает подтверждения (в отличие от
+    deploy_package/_confirm) - без uv дальше вообще ничего не соберётся, это не
+    опциональное удобство"""
+
+    uv_path = _find_uv()
+    if uv_path is not None:
+        return uv_path
+
+    shell.print(
+        "uv не найден - ставим (pip install uv)", shell.palette.Yellow, shell.fillers.caption
     )
+    run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "-U", "uv"], check=True)
 
-
-@print_doc_and_result
-def run_code_in_venv(
-    script_str: str, venv_dir: Path | str = Path(".venv"), capture: bool = False
-) -> CompletedProcess[str]:
-    """Запуск строкового python-скрипта в окружении
-    Аргументы:
-    script_str: строка - python-код
-    venv_dir: путь к окружению
-    capture:
-        True - захватывать вывод в CompletedProcess,
-        Fasle (default) - вывод в терминал
-    """
-
-    return run_in_venv(
-        f"python -c {script_str}",
-        venv_dir,
-        capture,
-    )
-
-
-@print_doc_and_result
-def test_mod_exist(module_name: str, venv_dir: Path | None = None) -> bool | None:
-    "Проверка наличия модуля..."
-
-    if module_name == "pyyaml":
-        module_name = "yaml"
-
-    imprt_code = f'"import {module_name};print(True)"'
-
-    if venv_dir is None or not is_linux():
-        is_exist: CompletedProcess[str] | None = run_bash(
-            f"python -c {imprt_code}", True
-        )
-    else:
-        is_exist = run_code_in_venv(imprt_code, venv_dir, True)
-
-    if is_exist is None:
-        return None
-    else:
-        if is_exist.stderr != "":
-            shell.print(is_exist.stderr, shell.palette.BIRed, shell.fillers.warning)
-
-        return is_exist.stdout.strip() == "True"
-
-
-@print_doc_and_result
-def sys_install_python3_mod(
-    pkg_manager: str, mod_name: str, venv_dir: Path | None = None
-) -> bool | None:
-    "Установка модуля python3 через системный пакетный менеджер, venv_dir для проверки"
-
-    run_bash(
-        f"sudo {pkg_manager} update && sudo {pkg_manager} install -y python3-{mod_name}"
-    )
-    # обновляем список пакетов и пускаем установку
-
-    return test_mod_exist(mod_name, venv_dir)
-
-
-@print_doc_and_result
-def pip_install_mod(
-    mod_name: str,
-    venv_dir: Path | None = None,
-) -> bool | None:
-    "Установка/обновление модуля python"
-
-    cmd = f"pip install --no-cache-dir -U {mod_name}"
-
-    # print(shell.palette.BBlack)
-
-    if venv_dir is None or not is_linux():
-        run_bash(cmd)
-
-    else:
-        run_in_venv(cmd, venv_dir)
-
-    # print(shell.palette.NC)
-
-    result = test_mod_exist(mod_name, venv_dir)
-
-    if not result:
-        shell.print(
-            f"""Что-то предовратило установку {mod_name} в окружение...\n{
-                f"Следует активировать окружение {venv_dir} и попробовать установить самостоятельно:\n\t\tpip install {mod_name}"
-                if is_linux()
-                else f"Следует попробовать установить самостоятельно, через терминал:\n\t\tpip install {mod_name}"
-            }""",
-            shell.palette.BIRed,
-            shell.fillers.warning,
+    uv_path = _find_uv()
+    if uv_path is None:
+        raise RuntimeError(
+            "uv установлен, но исполняемый файл не найден ни в PATH, ни рядом с интерпретатором"
         )
 
-    return result
+    return uv_path
 
 
-@print_doc_and_result
-def ensure_mod(
-    mod_name: str, venv_dir: Path | None = None, foolhardy: bool = None
-) -> bool:
-    "Устанавливается (пытается) модуль python3"
+def _uv_sync(*, upgrade: bool = False):
+    """поставить/освежить зависимости ХОЗЯЙСКОГО проекта (workspace - см. [tool.uv.
+    workspace] в его pyproject.toml, должен включать путь к этому сабмодулю) через
+    uv - один общий venv/lock на оба проекта разом (сам pyencase + хозяйский). Сама
+    резолвит путь к uv (_ensure_uv_available) - дёшево при уже поставленном uv, не
+    нужно протаскивать его через границу самоперезапуска (см. main())
 
-    if test_mod_exist(mod_name, venv_dir):
-        # модуль есть
+    upgrade=True (команда "upgrade" - явно просят самые свежие версии) - сначала
+    `uv lock --upgrade` (пересчитать lock под новейшие допустимые версии), иначе
+    (make/build/installer - просто "поставь то, что уже зафиксировано") - только
+    `uv sync`, без изменения lock: быстро и воспроизводимо, а не тихая подтяжка
+    более новых версий на каждой сборке (так было раньше, без lock-файла другого
+    выбора и не было). --all-extras сохраняет прежнее поведение pip_install_project
+    (тот ставил вообще все optional-dependencies группы разом) - --all-packages
+    ОБЯЗАТЕЛЕН (проверено эмпирически): членства в [tool.uv.workspace] самого по
+    себе НЕДОСТАТОЧНО, `uv sync` без этого флага ставит только корневой проект
+    (Barriator), пропуская зависимости pyencase (nuitka/pyinstaller/qrcode) вовсе"""
 
-        shell.print(
-            f"Модуль {mod_name} обнаружен",
-            shell.palette.Yellow,
-            shell.fillers.caption,
-        )
+    uv_path = _ensure_uv_available()
 
-        return True
+    if upgrade:
+        run([uv_path, "lock", "--upgrade"], check=True)
 
-    else:
-        shell.print(
-            f"Не получилось найти python модуль {mod_name}",
-            shell.palette.On_IPurple,
-            shell.fillers.warning,
-        )
-
-        if pip_install_mod(mod_name, venv_dir):
-            # ставим в venv
-
-            return True
-
-        elif foolhardy and is_linux():
-            # импортируем mod
-            # на линуксе можно установить
-            # НОНЕНУЖНО!
-
-            match platform.freedesktop_os_release()["ID"]:
-                case "redos":
-                    if sys_install_python3_mod(
-                        "dnf",
-                        mod_name,
-                        venv_dir,
-                    ):
-                        # ставим в систему
-
-                        return True
-
-                    else:
-                        shell.print(
-                            f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo dnf install python3-{mod_name}""",
-                            shell.palette.BIRed,
-                            shell.fillers.warning,
-                        )
-
-                        return False
-
-                case "debian" | "ubuntu" | _:
-                    if sys_install_python3_mod("apt-get", mod_name, venv_dir):
-                        # ставим в систему
-
-                        return True
-
-                    else:
-                        shell.print(
-                            f"""\nНе получилось установить python модуль {mod_name}\nМожно попробовать ручками в терминале:{shell.palette.BIPurple}sudo apt install python3-{mod_name}""",
-                            shell.palette.BIRed,
-                            shell.fillers.warning,
-                        )
-
-                        return False
-        else:
-            # тут ничё не сделать
-
-            return False
-
-
-@print_doc_and_result
-def ensure_venv(venv_folder: Path = Path(".venv")) -> bool:
-    """Создание venv"""
-
-    if not is_linux():
-        # на винде будем использовать системное окружение
-        return True
-
-    if venv_folder.exists():
-        shell.print("venv уже существует", shell.palette.Yellow, shell.fillers.caption)
-
-        return True
-
-    else:
-        venv_folder.mkdir(parents=True)
-        # создаём
-
-        if ensure_mod("venv"):
-            import venv
-
-            venv.create(venv_folder, with_pip=True, clear=True)
-
-            return True
-
-        else:
-            return False
-
-
-@print_doc_and_result
-def pip_install_requiments(
-    path_to_requirements: Path = Path("requirements.txt"),
-    venv_dir: Path = Path(".venv"),
-):
-    "Установка/обновление всего из requirements.txt"
-
-    print(shell.palette.BBlack)
-
-    run_in_venv(
-        f"python -m pip install --no-cache-dir -Ur {str(path_to_requirements.absolute())}",
-        venv_dir,
-    )
-
-    print(shell.palette.NC)
-
-
-@print_doc_and_result
-def pip_install_project(
-    path_to_pyproject: Path = Path("pyproject.toml"),
-    venv_dir: Path = Path(".venv"),
-):
-    """Установка/обновление проекта как editable-пакета - стандартный
-    `pip install -e ".[extra1,extra2,...]"` (все группы [project.optional-
-    dependencies] разом, у нас пока только "dev"), а не ручной разбор [project.
-    dependencies] на список имён - так pip/build-backend сам разбирается с
-    версиями/маркерами окружения, как для любого нормального пакета.
-    Пришло на смену requirements.txt/requirements-dev.txt."""
-
-    import tomllib
-
-    project_dir = path_to_pyproject.absolute().parent
-
-    with open(str(path_to_pyproject.absolute()), "rb") as file:
-        pyproject = tomllib.load(file)
-
-    extras = list(pyproject.get("project", {}).get("optional-dependencies", {}))
-    extras_suffix = f"[{','.join(extras)}]" if extras else ""
-
-    print(shell.palette.BBlack)
-
-    run_in_venv(
-        f'python -m pip install --no-cache-dir -U -e "{project_dir}{extras_suffix}"',
-        venv_dir,
-    )
-
-    print(shell.palette.NC)
+    run([uv_path, "sync", "--all-extras", "--all-packages"], check=True)
 
 
 def print_author_info(author_info: str | None = None, author_src: str | None = None):
@@ -651,95 +447,6 @@ def run_capture(command: str | list[str]) -> CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
-
-
-@print_doc_and_result
-def run_proc_unitools(proc_name: str, *args, capture: bool = False, **kwargs):
-    """Запуск процедуры из unitools в ../.venv
-    Здесь буду считать что уже есть .venv и мы во внутренней папке."""
-
-    proj_conf = proj_conf_init()
-
-    for i in range(3):
-        # ладно 3 раза повторим, т.е. до 3-х папок вглубь
-        if Path().absolute().name != proj_conf["homename"]:
-            # если мы не прям в коре по скрипту запустили, то идём выше
-            os.chdir("..")
-
-    args_str = ""
-    "строка аргументов"
-
-    for i in args[1:]:
-        if type(i) is str:
-            # если аргумент - строка
-            i = f'"{i}"'
-            # то нужно обволакивать
-
-        args_str += f"{i},"
-
-    for name, i in kwargs.items():
-        if type(i) is str:
-            # если аргумент - строка
-            i = f'"{i}"'
-            # то нужно обволакивать
-
-        args_str += f"{name}={i},"
-
-    args_str = args_str.removesuffix(",")
-
-    my_modname = dir_to_modname(
-        __file__
-    )  # заменить на sys.argv[0] при сворачивании в 1 прогу
-
-    _ = run_code_in_venv(
-        f'"from {my_modname} import print_author_info; print_author_info()"'
-    )
-
-    func_stdout = run_code_in_venv(
-        f'"from {my_modname} import {proc_name}; print({proc_name}({args_str}))"',
-        capture=capture,
-    ).stdout
-
-    if capture:
-        return func_stdout
-
-
-def fix_windows_env():
-    """Автоматическое добавление путей Python Scripts и PySide6 в PATH для Windows"""
-
-    import site
-
-    # Список возможных папок, где pip оставляет исполняемые .exe файлы
-    candidate_paths = [
-        Path(sys.executable).parent,  # Если используется venv или Portable Python
-        Path(sys.executable).parent / "Scripts",  # Стандартная папка Scripts
-        Path(site.getuserbase())
-        / "Scripts",  # Пользовательская папка (AppData/Local/Python/.../Scripts)
-    ]
-
-    current_paths = os.environ.get("PATH", "").split(os.path.pathsep)
-    updated = False
-
-    for p in candidate_paths:
-        if p.exists():
-            p_str = str(p.absolute())
-            if p_str not in current_paths:
-                current_paths.insert(0, p_str)
-                updated = True
-
-    if updated:
-        os.environ["PATH"] = os.path.pathsep.join(current_paths)
-
-    # Добавляем DLL PySide6 (если нужно)
-    pyside_dir = Path(sys.executable).parent / "Lib" / "site-packages" / "PySide6"
-    if pyside_dir.exists():  # and hasattr(os, "add_dll_directory"):
-        try:
-            os.add_dll_directory(str(pyside_dir))
-        except Exception:
-            pass
-    # 1 # стандартный "воркэраунд" (обходной путь), который заставляет
-    # Windows и Python увидеть скрытые внутри пакета файлы Qt
-    # и успешно их подгрузить.
 
 
 ############ ======================== COMPILE START ======================== ############
@@ -2443,22 +2150,17 @@ def _sync_submodules_with_dulwich(project_dir: Path) -> bool:
 
 
 def upgrade():
-    "освежить/установить зависимости, подготовится"
+    """освежить зависимости до НОВЕЙШИХ допустимых версий (uv lock --upgrade) и
+    поставить их (uv sync --all-extras) - и сам pyencase, и хозяйский проект разом,
+    см. _uv_sync/[tool.uv.workspace]. Для просто "поставить то, что уже
+    зафиксировано в uv.lock" (без обновления версий) - см. _uv_sync(upgrade=False),
+    им пользуются make/build/installer перед сборкой"""
 
     sync_submodules()
 
     shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
-    # псевдо опасная операция, обновляем пакеты
-    # pip_install_requiments(
-    #     a := next(Path(__file__).absolute().parent.rglob("requirements.txt")).absolute()
-    # )
-    # print(f"найденый req = {a}")
-    # # мои реки (requirements.txt самого pyencase - отдельный git-сабмодуль, не трогаем)
-    pip_install_project(Path(__file__).parent / "pyproject.toml")
-    # самоустановка
-    pip_install_project()
-    # проекта реки (pip install -e .[все extras] из pyproject.toml)
+    _uv_sync(upgrade=True)
 
     convert_ui()
     # ДО сборки, а не отдельным ручным шагом перед ней: забыли позвать convert_ui
@@ -2508,26 +2210,6 @@ def do_switch_term(
         shell.print(f"Откоректирован файл {filename} !", shell.palette.IGreen)
     else:
         shell.print(f"Не изменён файл {filename}", shell.palette.IBlue)
-
-
-def dir_to_modname(moddir: str | Path) -> str:
-    "Превратить путь к модулю в питоновский импорт"
-
-    p = Path().absolute()
-
-    try:
-        moddir: str = str(Path(moddir).absolute().relative_to(p))
-        # делаем путь относительным к нам
-    except ValueError:
-        shell.print(
-            f"Тут, оказывается папочка неудобно расположена\nНадо чтобы {moddir} лежал где-то в {p}",
-            shell.palette.BIRed,
-            shell.fillers.warning,
-        )
-        return None  # pyright: ignore[reportReturnType]
-
-    # отрываем .py и заменяем все / и \ на точки
-    return (moddir[: moddir.rindex(".")]).replace("/", ".").replace("\\", ".")
 
 
 def pyside6_rcc(
@@ -3116,34 +2798,114 @@ def unpack_code(dump_path: Path | str, dest_path: Path | str = "."):
 
 
 ######################## ======================== MAIN ======================== ########################
-def main(args: list[str]):
-    # ======================== переменные (ENV так сказать) ========================
+def _deploy_confirm_parent() -> argparse.ArgumentParser:
+    """родительский парсер с -y/--yes и -n/--no (mutually exclusive) -
+    переиспользуется через parents=[...] только у make/build/installer (а не
+    глобально у всех команд - convert_ui/pack_code про deploy_dir знать не должны)"""
 
-    self = Path(__file__).absolute()
-    pseudo_home = Path()
+    parent = argparse.ArgumentParser(add_help=False)
+    group = parent.add_mutually_exclusive_group()
+    group.add_argument(
+        "-y", "--yes", action="store_true",
+        help="сразу ДА на вопрос 'отправить готовый exe/bin (или папку сборки у build) "
+        "в deploy_dir?', без единого вопроса (см. [tool.pyencase].deploy_dir)",
+    )
+    group.add_argument("-n", "--no", action="store_true", help="сразу НЕТ на тот же вопрос")
+    return parent
 
-    ## venv надо?
-    if is_linux():
-        # если это линукс
-        venv_name = ".venv"
-        if (venv_dir := next(pseudo_home.rglob(venv_name), None)) is None:
-            # если не нашли папку .venv
-            venv_dir = pseudo_home / venv_name
-    else:
-        # винда без виенва будет
-        venv_dir = None
-        args.insert(1, "invenv")
 
-        # 1 #
-        fix_windows_env()
-        # если проклятая винда - то чинимся сразу
+def _build_arg_parser() -> argparse.ArgumentParser:
+    "argparse не трогает ANSI-коды внутри строк - раскрашенное описание почти бесплатно, без кастомного HelpFormatter"
 
-    if args[1] != "invenv":
-        # если не в окружении <===
-        _ = ensure_venv(venv_dir)
-        # Сразу создаём окружение
-        return run_in_venv(f"python {self} invenv {' '.join(args[1:])}", venv_dir)
-        # пускаем себя
+    usage_note = (
+        f"{shell.palette.BIWhite}pyencase [аргумент]\n"
+        "  - если pyencase установлен через pip (pip install pyencase)\n"
+        "python3 -m tools.pyencase [аргумент]\n"
+        "  - если подключён сабмодулем внутри проекта (более общий случай)\n"
+        "python ./tools/pyencase/__main__.py [аргумент]\n"
+        f"  - более удобный (не везде получится){shell.palette.NC}"
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="pyencase",
+        description=usage_note,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="command")
+    deploy_parent = _deploy_confirm_parent()
+
+    subparsers.add_parser(
+        "upgrade",
+        help="обновление pyencase'а и зависимостей проекта до новейших версий "
+        "(uv lock --upgrade + uv sync) - сама тоже зовёт sync (см. ниже)",
+    )
+    subparsers.add_parser(
+        "sync",
+        help="обновить/докачать git-сабмодули проекта (git, либо dulwich, если git "
+        "не установлен - см. pip install pyencase[nogit])",
+    )
+    subparsers.add_parser(
+        "make", parents=[deploy_parent],
+        help="залпом: build + installer (готовый пакет за 1 команду)",
+    )
+    subparsers.add_parser(
+        "build", aliases=["make_nuitka"], parents=[deploy_parent],
+        help="только сборка проекта nuitka'й, без упаковки",
+    )
+    subparsers.add_parser(
+        "make_nuitka_debug", help="сборка проекта nuitka'й для отладки в 1 файл"
+    )
+    subparsers.add_parser("make_pyinstaller", help="сборка проекта pyinstaller'ом")
+    subparsers.add_parser(
+        "make_pyinstaller_onefile", help="сборка проекта pyinstaller'ом в 1 файл"
+    )
+    subparsers.add_parser("convert_ui", help="конвертировать qt-шные .ui в .py файлы")
+    subparsers.add_parser(
+        "installer", parents=[deploy_parent],
+        help="собрать системный пакет (.deb/Inno Setup .exe) из готовой Nuitka-сборки, "
+        "см. [tool.pyencase.installer] в pyproject.toml",
+    )
+    subparsers.add_parser("designer", help="запустить редактор qt-шных .ui файлов")
+
+    pack_code_parser = subparsers.add_parser(
+        "pack_code", help="упаковать весь код в 1 файл для удобной пересылки"
+    )
+    pack_code_parser.add_argument(
+        "src_dir", nargs="?", default=Path(), type=Path,
+        help="что паковать (по умолчанию - текущая директория)",
+    )
+    pack_code_parser.add_argument(
+        "dump_file", nargs="?", default=Path(OUTPUT_FILE), type=Path,
+        help=f"куда (по умолчанию - {OUTPUT_FILE})",
+    )
+
+    unpack_code_parser = subparsers.add_parser(
+        "unpack_code", help="распаковать весь код из 1 файла"
+    )
+    unpack_code_parser.add_argument(
+        "dump_file", nargs="?", default=Path(OUTPUT_FILE), type=Path,
+        help=f"откуда (по умолчанию - {OUTPUT_FILE})",
+    )
+    unpack_code_parser.add_argument(
+        "dest_dir", nargs="?", default=Path(), type=Path,
+        help="куда распаковать (по умолчанию - текущая директория)",
+    )
+
+    subparsers.add_parser("help", aliases=["HELP", "НЕГР"], help="вывод этой справки")
+
+    return parser
+
+
+def _dispatch(argv: list[str]) -> int:
+    "разбор уже-без-имени-программы argv через argparse и диспетчеризация - вызывается уже ВНУТРИ venv (см. main())"
+
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+
+    if args.command is None:
+        # без аргументов - справка, а не угадывание действия (тот же UX, что и раньше)
+        parser.print_help()
+        return 0
 
     global proj_conf
 
@@ -3156,39 +2918,16 @@ def main(args: list[str]):
             shell.palette.BIRed,
             shell.fillers.warning,
         )
-
         return 1
 
-    __author__ = proj_conf["author_bio"]
+    force = True if getattr(args, "yes", False) else (False if getattr(args, "no", False) else None)
+    "готовый ответ на deploy_package/deploy_dist_dir - см. _deploy_confirm_parent; None - спросить как обычно"
 
-    if len(args) < 3:
-        # если не дали аргументы - показываем справку, а не угадываем действие
-        args.append("help")
-
-    deploy_confirm: bool | None = None
-    """-y/--yes/-n/--no где угодно в args - готовый ответ на "отправить
-    exe/bin/папку сборки в deploy_dir?" (см. deploy_package/deploy_dist_dir), без
-    единого вопроса. Не убираем флаг из args - позиционные команды (pack_code/
-    unpack_code) индексируют args[3]/args[4] абсолютно, вычёркивание сдвинуло бы
-    их; scan по значению, а не по позиции, эту сдвижку и не заметит"""
-    if "-y" in args or "--yes" in args:
-        deploy_confirm = True
-    elif "-n" in args or "--no" in args:
-        deploy_confirm = False
-
-    # ======================== старт ========================
-
-    match args[2]:
-        # берём аргумент командной строки
-
+    match args.command:
         case "upgrade":
             upgrade()
 
         case "sync":
-            # отдельная команда для тех, кому не нужен весь upgrade() (venv/pip),
-            # а нужно только докачать/обновить git-сабмодули - upgrade() тоже
-            # зовёт sync_submodules() сама, так что перед make/build отдельно
-            # звать sync не обязательно
             result = sync_submodules()
             # sync_submodules() отдаёт то, что вернул её внутренний путь: bool
             # (нет сабмодулей / dulwich-путь) или CompletedProcess (системный git) -
@@ -3201,7 +2940,7 @@ def main(args: list[str]):
             # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
             # Раздельные шаги (build/installer) остаются для тех, кому нужно
             # тормознуть между ними (проверить сборку до упаковки и т.п.)
-            upgrade()
+            _uv_sync()
             set_mod_meta()
             if not pack_from_nuitka():
                 # раньше шли в install_package() и при упавшей компиляции - тот
@@ -3209,32 +2948,32 @@ def main(args: list[str]):
                 # падал своей отдельной непонятной ошибкой (Inno Setup "No files
                 # found..."), а настоящая причина (сама Nuitka упала) терялась
                 return 1
-            return install_package(force=deploy_confirm)
+            return install_package(force=force)
 
         case "build" | "make_nuitka":
             # только компиляция - без упаковки в системный пакет (см. "make" выше
             # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом.
             # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
             # (см. deploy_dist_dir), а не готовый .deb/.exe
-            upgrade()
+            _uv_sync()
             set_mod_meta()
             if not pack_from_nuitka():
                 return 1
-            deploy_dist_dir(force=deploy_confirm)
+            deploy_dist_dir(force=force)
             return 0
 
         case "make_nuitka_debug":
-            upgrade()
+            _uv_sync()
             set_mod_meta()
             return 0 if pack_from_nuitka(True) else 1
 
         case "make_pyinstaller":
-            upgrade()
+            _uv_sync()
             set_mod_meta()
             pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
-            upgrade()
+            _uv_sync()
             set_mod_meta()
             pack_from_pyinstaller_onefile()
 
@@ -3242,65 +2981,52 @@ def main(args: list[str]):
             convert_ui()
 
         case "installer":
-            return install_package(force=deploy_confirm)
+            return install_package(force=force)
 
         case "designer":
             run_designer()
             convert_ui()
 
         case "pack_code":
-            pack_code(
-                Path(args[3]) if len(args) > 3 else Path(),
-                Path(args[4]) if len(args) > 4 else Path(OUTPUT_FILE),
-            )
+            pack_code(args.src_dir, args.dump_file)
 
         case "unpack_code":
-            # unpack_code("project_dump.txt")
-            unpack_code(
-                Path(args[3]) if len(args) > 3 else Path(OUTPUT_FILE),
-                Path(args[4]) if len(args) > 4 else Path(),
-            )
+            unpack_code(args.dump_file, args.dest_dir)
 
-        case "help" | "HELP" | "НЕГР" | _:
-            shell.print(
-                "Использование:\npyencase [аргумент]\t\n\t- если pyencase установлен через pip (pip install pyencase)\t\t\npython3 -m tools.pyencase [аргумент]\t\n\t- если подключён сабмодулем внутри проекта (более общий случай)\t\t\npython ./tools/pyencase/__main__.py [аргумент]\n\t- более удобный (не везде получится)"
-                "\nВозможные аргументы:\n"
-                "upgrade - обновление pyencase`а (requirements.txt) и зависимостей\t\n"
-                "\t\tпроекта (pyproject.toml, pip install -e .[все extras]),\t\n"
-                "\t\tсама тоже зовёт sync (см. ниже)\t\n"
-                "sync - обновить/докачать git-сабмодули проекта (git, либо dulwich,\t\n"
-                "\t\tесли git не установлен - см. pip install pyencase[nogit])\t\n"
-                "make - залпом: build + installer (готовый пакет за 1 команду)\t\n"
-                "build / make_nuitka - только сборка проекта nuitka`й, без упаковки\n"
-                "make_nuitka_debug - сборка проекта nuitka`й для отладки в 1 файл\n"
-                "make_pyinstaller - сборка проекта pyinstaller`ом\t\t\n"
-                "make_pyinstaller_onefile - сборка проекта pyinstaller`ом в 1 файл\n"
-                "convert_ui - конвертировать qt-шные .ui в .py файлы\t\t\n"
-                "installer - собрать системный пакет (.deb/Inno Setup .exe) из готовой\n"
-                "\t\tNuitka-сборки, см. [tool.pyencase.installer] в pyproject.toml\n"
-                "-y / --yes - вместе с make/build/installer: сразу ДА на вопрос\n"
-                "\t\t'отправить готовый exe/bin (или папку сборки у build) в\n"
-                "\t\tdeploy_dir?', без единого вопроса (см. [tool.pyencase].deploy_dir)\n"
-                "-n / --no - вместе с make/build/installer: сразу НЕТ на тот же вопрос\n"
-                "designer - запустить редактор qt-шных .ui файлов\t\t\n"
-                "pack_code - упаковать весь код в 1 файл для удобной пересылки\t\n"
-                "unpack_code - распаковать весь код из 1 файла\t\t\t\n"
-                "help - вывод этой справки\t\t\t\t\t\n",
-                shell.palette.BIWhite,
-                shell.fillers.caption,
-            )
+        case "help" | "HELP" | "НЕГР":
+            parser.print_help()
+
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    """точка входа - если ещё не внутри venv (VIRTUAL_ENV не выставлен), сама себя
+    перезапускает через `uv run` (см. _ensure_uv_available/_uv_sync): та сама
+    создаст/синхронизирует .venv по workspace-lock'у ХОЗЯЙСКОГО проекта (см.
+    [tool.uv.workspace] в его pyproject.toml) и перезапустит нас же уже внутри -
+    иначе (уже внутри) обычный разбор argparse. argv - как есть, списком (не
+    пересобирается в shell-строку - раньше именно так и ловилась хрупкость
+    путей с пробелами/спецсимволами)"""
+
+    if os.environ.get("VIRTUAL_ENV") is None:
+        uv_path = _ensure_uv_available()
+        # --all-packages/--all-extras ОБЯЗАТЕЛЬНЫ уже на этом, самом первом sync'е
+        # (не только в _uv_sync) - без них uv run по умолчанию ставит только
+        # корневой проект (Barriator), пропуская зависимости pyencase (nuitka/
+        # pyinstaller/qrcode) - проверено эмпирически, см. докстринг _uv_sync
+        result = run(
+            [uv_path, "run", "--all-packages", "--all-extras", "python",
+             str(Path(__file__).absolute()), *argv[1:]]
+        )
+        return result.returncode
+
+    return _dispatch(argv[1:])
 
 
 def cli_entrypoint():
-    """точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) -
-    main() ждёт argv руками, а не через параметры.
+    "точка входа консольного скрипта pyencase (см. [project.scripts] в pyproject.toml) - main() ждёт argv руками, а не через параметры"
 
-    sys.exit(main(...) or 0) - main() возвращает код возврата (0/1) только у части
-    команд (installer/sync/make/build/...), у остальных implicit None; раньше
-    возврат main() тут вообще не читался - упавшая сборка (see make/build) отдавала
-    процессу код 0, как будто всё хорошо, и это было незаметно ни человеку, ни CI"""
-
-    sys.exit(main(sys.argv) or 0)
+    sys.exit(main(sys.argv))
 
 
 if __name__ == "__main__":

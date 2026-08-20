@@ -55,12 +55,12 @@ Repository = "https://git.example.com/you/myproject.git"
 Issues = "https://git.example.com/you/myproject/issues"
 
 [build-system]
-# нужен, только если хотите, чтобы `pip install .`/`pip install -e .` реально
-# работал (поставить проект как обычный python-пакет) - если это не нужно
-# (например весь дистрибутив - это Nuitka/PyInstaller экзешник, а не pip-пакет),
-# можно эту секцию не добавлять вовсе - тогда pip_install_project() в pyencase
-# ничего не сможет поставить (упадёт с понятной ошибкой pip'а), используйте
-# тогда только requirements.txt-based зависимости pyencase-tools'ов, если такие есть
+# нужен, только если хотите, чтобы `pip install .`/`pip install -e .` (а значит и
+# `uv sync` - см. [tool.uv.workspace] ниже) реально работал (поставить проект как
+# обычный python-пакет) - если это не нужно (например весь дистрибутив - это
+# Nuitka/PyInstaller экзешник, а не pip-пакет), можно эту секцию не добавлять
+# вовсе - тогда `uv sync`/upgrade в pyencase ничего не смогут поставить (упадут с
+# понятной ошибкой)
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
@@ -68,6 +68,16 @@ build-backend = "hatchling.build"
 packages = ["src/myproject"]
 # если проект тоже зависит от отдельного git-сабмодуля (как barriator зависит от
 # shared) - добавьте его сюда тоже: packages = ["src/myproject", "src/shared"]
+
+[tool.uv.workspace]
+members = ["tools/pyencase"]
+# ОБЯЗАТЕЛЬНО (см. tools/pyencase/__main__.py::_uv_sync/upgrade): pyencase - это
+# ОТДЕЛЬНЫЙ git-сабмодуль со своим pyproject.toml (свои зависимости - Nuitka/
+# PyInstaller/colorama/qrcode), но ставится editable в ТОТ ЖЕ venv, что и ваш
+# проект - без этой секции `uv sync`/`uv lock` видели бы только ОДИН из двух
+# pyproject.toml разом; workspace - штатный механизм uv именно для такого случая
+# (несколько pyproject.toml, один общий venv/lock). Путь - там, где у вас реально
+# лежит сабмодуль (если не tools/pyencase - поправьте путь)
 
 # ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
 # того, как уже открывали его подтаблицу [tool.pyencase.convert_ui] - поэтому все
