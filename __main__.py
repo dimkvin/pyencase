@@ -3035,16 +3035,47 @@ def _already_in_venv() -> bool:
     return os.environ.get("VIRTUAL_ENV") is not None or sys.prefix != sys.base_prefix
 
 
+def _find_project_venv_python() -> Path | None:
+    """путь к python уже существующего .venv рядом с проектом (проверяем в
+    текущей папке и на 1 уровень выше - тот же неглубокий поиск, что и
+    proj_conf_init делает для pyproject.toml, см. её докстринг), если такой
+    .venv уже есть - None, если нет.
+
+    Нужен для того, чтобы main() не тащил uv в СОВСЕМ постороннюю систему
+    python при первом же случайном запуске не тем интерпретатором (например
+    голым `python`, который на многих Linux-дистрибутивах - системный python
+    без pip вовсе, см. PEP 668 - "externally managed environment"): если
+    рабочий .venv уже кем-то создан и настроен раньше (например тем же uv run
+    изнутри него самого), логичнее перезапуститься ЧЕРЕЗ НЕГО напрямую, а не
+    пытаться поставить uv туда, откуда нас позвали"""
+
+    exe_name = "python.exe" if not is_linux() else "python"
+    subpath = Path(".venv") / ("Scripts" if not is_linux() else "bin") / exe_name
+
+    for base in (Path(), Path("..")):
+        candidate = (base / subpath).absolute()
+        if candidate.exists():
+            return candidate
+
+    return None
+
+
 def main(argv: list[str]) -> int:
     """точка входа - если ещё не внутри НИКАКОГО venv (см. _already_in_venv), сама
-    себя перезапускает через `uv run` (см. _ensure_uv_available/_uv_sync): та сама
-    создаст/синхронизирует .venv по workspace-lock'у ХОЗЯЙСКОГО проекта (см.
-    [tool.uv.workspace] в его pyproject.toml) и перезапустит нас же уже внутри -
-    иначе (уже внутри) обычный разбор argparse. argv - как есть, списком (не
-    пересобирается в shell-строку - раньше именно так и ловилась хрупкость
-    путей с пробелами/спецсимволами)"""
+    себя перезапускает: если рядом уже есть готовый .venv (см.
+    _find_project_venv_python) - напрямую через его python, иначе через `uv run`
+    (см. _ensure_uv_available/_uv_sync) - та сама создаст/синхронизирует .venv по
+    workspace-lock'у ХОЗЯЙСКОГО проекта (см. [tool.uv.workspace] в его
+    pyproject.toml) и перезапустит нас же уже внутри. Уже внутри - обычный
+    разбор argparse. argv - как есть, списком (не пересобирается в shell-строку -
+    раньше именно так и ловилась хрупкость путей с пробелами/спецсимволами)"""
 
     if not _already_in_venv():
+        venv_python = _find_project_venv_python()
+        if venv_python is not None:
+            result = run([str(venv_python), str(Path(__file__).absolute()), *argv[1:]])
+            return result.returncode
+
         uv_path = _ensure_uv_available()
         # --all-packages/--all-extras ОБЯЗАТЕЛЬНЫ уже на этом, самом первом sync'е
         # (не только в _uv_sync) - без них uv run по умолчанию ставит только
