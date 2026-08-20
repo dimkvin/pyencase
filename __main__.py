@@ -6,6 +6,7 @@ __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
 import argparse
+import importlib.util
 import math
 import os
 import platform
@@ -17,7 +18,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from subprocess import CompletedProcess, run
+from subprocess import CalledProcessError, CompletedProcess, run
 
 for _stream in (sys.stdout, sys.stderr):
     # без консоли (лог в файл, pipe, CI) Windows подставляет вместо UTF-8 текущую
@@ -388,16 +389,78 @@ def _find_uv() -> str | None:
     return _find_console_script("uv")
 
 
+def _bootstrap_uv_via_stdlib_venv() -> str | None:
+    """Резервный способ поставить uv, когда у ТЕКУЩЕГО интерпретатора вообще нет
+    pip (см. _ensure_uv_available) - создать САМ .venv проекта через голый
+    `python -m venv` (только стандартная библиотека, pip тут не нужен вовсе), а
+    ensurepip у venv-модуля обычно сеет pip уже ВНУТРЬ новосозданного venv (в
+    отличие от прямой установки в системный python - PEP 668 обычно блокирует
+    именно её, venv остаётся штатным способом обхода). Дальше main() зовёт
+    `uv run` как обычно - раз .venv уже существует, uv его просто
+    досинхронизирует, а не станет создавать заново.
+
+    None, если и это не получилось (например ensurepip тоже отключён/сломан) -
+    тогда дальше уже ничего не поделать без вмешательства человека"""
+
+    venv_dir = Path(".venv").absolute()
+
+    shell.print(
+        f"У этого python нет pip - пробуем создать {venv_dir} через stdlib venv",
+        shell.palette.Yellow, shell.fillers.caption,
+    )
+
+    try:
+        run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
+    except CalledProcessError:
+        return None
+
+    venv_python = venv_dir / ("Scripts/python.exe" if not is_linux() else "bin/python")
+    if not venv_python.exists():
+        return None
+
+    try:
+        run([str(venv_python), "-m", "pip", "install", "--no-cache-dir", "-U", "uv"], check=True)
+    except CalledProcessError:
+        return None
+
+    exe_name = "uv.exe" if not is_linux() else "uv"
+    uv_candidate = venv_dir / ("Scripts" if not is_linux() else "bin") / exe_name
+
+    return str(uv_candidate) if uv_candidate.exists() else None
+
+
 def _ensure_uv_available() -> str:
     """путь к uv - ставит его (pip install uv, обычный pip-пакет со своим
     платформенным бинарником) в ТЕКУЩИЙ интерпретатор, если бинарника нигде не
     нашлось. Разово, при отсутствии - не спрашивает подтверждения (в отличие от
     deploy_package/_confirm) - без uv дальше вообще ничего не соберётся, это не
-    опциональное удобство"""
+    опциональное удобство.
+
+    Обычный путь работает, только если у ТЕКУЩЕГО интерпретатора вообще есть
+    pip - если main() позвали совсем посторонним системным python (а не через
+    уже существующий .venv проекта, см. _find_project_venv_python) и рядом нет
+    ни единого .venv вообще, pip там может отсутствовать в принципе (обычное
+    дело у современных Debian/Ubuntu - PEP 668, "externally managed
+    environment"). На этот случай - см. _bootstrap_uv_via_stdlib_venv. curl|sh
+    с astral.sh как ещё один обход - осознанно НЕ делаем (см. историю правки,
+    агрессивнее собственного "последнего рубежа" для системных пакетов)"""
 
     uv_path = _find_uv()
     if uv_path is not None:
         return uv_path
+
+    if importlib.util.find_spec("pip") is None:
+        uv_path = _bootstrap_uv_via_stdlib_venv()
+        if uv_path is not None:
+            return uv_path
+
+        raise RuntimeError(
+            "uv не найден, а у этого python нет pip, чтобы его поставить (см. "
+            "PEP 668) - и даже создать .venv через python -m venv не получилось "
+            "(возможно, отключён и ensurepip). Поставь uv любым другим способом "
+            "(pipx install uv, системный пакет, официальный установщик с "
+            "astral.sh) и повтори - дальше pyencase найдёт его сам"
+        )
 
     shell.print(
         "uv не найден - ставим (pip install uv)", shell.palette.Yellow, shell.fillers.caption
