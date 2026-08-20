@@ -349,23 +349,43 @@ def run_bash(command: str | list[str], capture: bool = False) -> CompletedProces
     )
 
 
-def _find_uv() -> str | None:
-    """путь к uv - сначала PATH (shutil.which), потом рядом со СВОИМ интерпретатором
-    (Scripts/ на Windows, bin/ на Linux) - тот же приём, что и раньше был у
-    fix_windows_env для PySide6: pip-консольные скрипты ЭТОГО python'а не всегда
-    попадают в PATH (проверено эмпирически - именно так и оказалось на машине
-    разработки: shutil.which("uv") не находит его сразу после pip install uv,
-    хотя бинарник на месте, в Scripts рядом с sys.executable)"""
+def _find_console_script(name: str) -> str | None:
+    """путь к консольному скрипту ЭТОГО интерпретатора (uv, pyside6-uic,
+    pyside6-rcc...) - сначала PATH (shutil.which), потом рядом со СВОИМ
+    sys.executable: pip-консольные скрипты ЭТОГО python'а не всегда попадают в
+    PATH (проверено эмпирически - shutil.which не находит их, например, если
+    venv не АКТИВИРОВАН шеллом, а запущен напрямую по пути к его python - PATH
+    тогда не трогается вовсе, хотя бинарники лежат на месте).
 
-    found = shutil.which("uv")
+    Два разных расположения проверяем по очереди, а не одно - venv на Windows
+    кладёт python.exe САМ внутрь Scripts/ (так что консольные скрипты лежат
+    В ТОЙ ЖЕ папке, что и sys.executable), а вот системная установка Windows
+    Python кладёт их в СОСЕДНЮЮ папку Scripts/ рядом с python.exe - одна и та
+    же добавка "/Scripts" даёт разные, часто НЕ существующие пути в зависимости
+    от того, какая это установка (проверено эмпирически - первая версия этой
+    функции всегда добавляла Scripts/ безусловно и из-за этого не находила
+    ничего в venv, только в системной установке). None, если не нашли нигде"""
+
+    found = shutil.which(name)
     if found is not None:
         return found
 
-    scripts_dir = "bin" if is_linux() else "Scripts"
-    exe_name = "uv" if is_linux() else "uv.exe"
-    candidate = Path(sys.executable).parent / scripts_dir / exe_name
+    exe_name = name if is_linux() else f"{name}.exe"
+    executable_dir = Path(sys.executable).parent
 
-    return str(candidate) if candidate.exists() else None
+    for candidate in (
+        executable_dir / exe_name,
+        executable_dir / "Scripts" / exe_name,
+        executable_dir / "bin" / exe_name,
+    ):
+        if candidate.exists():
+            return str(candidate)
+
+    return None
+
+
+def _find_uv() -> str | None:
+    return _find_console_script("uv")
 
 
 def _ensure_uv_available() -> str:
@@ -2223,7 +2243,7 @@ def pyside6_rcc(
     """
 
     command = [
-        "pyside6-rcc",
+        _find_console_script("pyside6-rcc") or "pyside6-rcc",
         str(qrc.absolute()),
         "-o",
         str(rc_py.absolute()),
@@ -2244,7 +2264,7 @@ def pyside_uic(ui: Path, ui_py: Path, rc_py: Path = None):
     """
 
     command = [
-        "pyside6-uic",
+        _find_console_script("pyside6-uic") or "pyside6-uic",
         str(ui.absolute()),
         "-o",
         str(ui_py.absolute()),
@@ -2999,16 +3019,32 @@ def _dispatch(argv: list[str]) -> int:
     return 0
 
 
+def _already_in_venv() -> bool:
+    """мы уже внутри КАКОГО-ТО venv? Проверяем ДВУМЯ независимыми признаками, а не
+    только VIRTUAL_ENV - тот выставляется исключительно активацией шелла (source
+    activate/Activate.ps1) и остаётся пустым, если venv-python запущен НАПРЯМУЮ по
+    пути (.venv/bin/python -m ..., тот же путь, которым его вызывает отладчик IDE
+    или прямой абсолютный путь в терминале) - хотя интерпретатор уже честно
+    работает внутри venv. sys.prefix != sys.base_prefix - штатный признак самого
+    интерпретатора (venv/virtualenv, включая созданные uv, кладут pyvenv.cfg и
+    сами выставляют эту разницу), не зависит от того, КАК его запустили - именно
+    он и был упущен, из-за чего main() пытался перезапускаться через uv даже
+    будучи уже внутри нужного .venv (см. баг: AttributeError на свежесобранный UI
+    после pull - пользователь запускал .venv/bin/python напрямую, без activate)"""
+
+    return os.environ.get("VIRTUAL_ENV") is not None or sys.prefix != sys.base_prefix
+
+
 def main(argv: list[str]) -> int:
-    """точка входа - если ещё не внутри venv (VIRTUAL_ENV не выставлен), сама себя
-    перезапускает через `uv run` (см. _ensure_uv_available/_uv_sync): та сама
+    """точка входа - если ещё не внутри НИКАКОГО venv (см. _already_in_venv), сама
+    себя перезапускает через `uv run` (см. _ensure_uv_available/_uv_sync): та сама
     создаст/синхронизирует .venv по workspace-lock'у ХОЗЯЙСКОГО проекта (см.
     [tool.uv.workspace] в его pyproject.toml) и перезапустит нас же уже внутри -
     иначе (уже внутри) обычный разбор argparse. argv - как есть, списком (не
     пересобирается в shell-строку - раньше именно так и ловилась хрупкость
     путей с пробелами/спецсимволами)"""
 
-    if os.environ.get("VIRTUAL_ENV") is None:
+    if not _already_in_venv():
         uv_path = _ensure_uv_available()
         # --all-packages/--all-extras ОБЯЗАТЕЛЬНЫ уже на этом, самом первом sync'е
         # (не только в _uv_sync) - без них uv run по умолчанию ставит только
