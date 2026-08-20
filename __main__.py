@@ -1857,7 +1857,7 @@ def _vendor_org() -> str:
     return str(proj_conf["installer"].get("vendor_org") or proj_conf["homename"])
 
 
-def install_package():
+def install_package(*, force: bool | None = None):
     """Собрать системный пакет из уже готовой Nuitka --standalone сборки
     (output/<имя_пакета>.dist/, см. `python -m tools.pyencase make`): .deb на
     linux (/opt/<vendor_org>/<пакет> + симлинк в /usr/bin), инсталлятор Inno
@@ -1866,7 +1866,9 @@ def install_package():
     example_pyproject.toml). vendor_data_dirs (например settings/ у Barriator -
     конфигурация.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
     досевает уже само приложение при первом старте - это забота самого проекта,
-    не installer'а."""
+    не installer'а.
+
+    force - см. deploy_package()/_confirm() - -y/--yes/-n/--no из командной строки"""
 
     global shutil, uuid
     import shutil
@@ -1903,18 +1905,21 @@ def install_package():
 
     shell.print(f"Готово: {package_path}", shell.palette.BIGreen, shell.fillers.caption)
 
-    deploy_package(package_path)
+    deploy_package(package_path, force=force)
 
     return 0
 
 
-def deploy_package(package_path: Path):
+def deploy_package(package_path: Path, *, force: bool | None = None):
     """скопировать готовый пакет (см. install_package) в deploy_dir из
     [tool.pyencase] (например сетевая шара с готовыми сборками) - если он вообще
     задан в pyproject.toml, ЕСТЬ ПРЯМО СЕЙЧАС (сеть/шара могут быть недоступны в
     моменте - не роняем сборку из-за этого) и пользователь подтвердил копирование.
     Любой из трёх случаев - тихо ничего не делаем, deploy_dir тут удобство, а не
-    обязательный шаг"""
+    обязательный шаг.
+
+    force - см. _confirm(): -y/--yes/-n/--no из командной строки решают за
+    пользователя, без единого вопроса"""
 
     deploy_dir_conf = proj_conf.get("deploy_dir")
     if not deploy_dir_conf:
@@ -1930,7 +1935,7 @@ def deploy_package(package_path: Path):
         )
         return
 
-    if not _confirm(f"Скопировать {package_path.name} в {deploy_dir}?"):
+    if not _confirm(f"Скопировать {package_path.name} в {deploy_dir}?", force=force):
         return
 
     global shutil
@@ -1942,13 +1947,65 @@ def deploy_package(package_path: Path):
     shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
 
 
-def _confirm(question: str) -> bool:
+def deploy_dist_dir(*, force: bool | None = None):
+    """скопировать ЦЕЛИКОМ папку сборки (см. _dist_dir - Nuitka --standalone, до
+    какой-либо упаковки в системный пакет) в deploy_dir - та же осторожная логика,
+    что и у deploy_package (см. её докстринг): нет deploy_dir в конфиге / он
+    недоступен / сборки ещё нет / отказ подтверждения - тихо ничего не делаем.
+
+    Отдельная функция, а не переиспользование deploy_package: та копирует ОДИН
+    файл (готовый .deb/.exe), здесь же нужно скопировать целую ДИРЕКТОРИЮ (см.
+    "build"/"make_nuitka" в main() - они останавливаются на голой Nuitka-сборке,
+    без упаковки, и посылать им нечего, кроме самой этой папки)"""
+
+    deploy_dir_conf = proj_conf.get("deploy_dir")
+    if not deploy_dir_conf:
+        return
+
+    deploy_dir = Path(str(deploy_dir_conf))
+
+    if not deploy_dir.is_dir():
+        shell.print(
+            f"deploy_dir не найден или недоступен ({deploy_dir}) - копирование пропущено",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return
+
+    dist_dir = _dist_dir()
+    if not dist_dir.is_dir():
+        return
+        # сборка не удалась (или это не --standalone) - копировать нечего
+
+    if not _confirm(f"Скопировать папку сборки {dist_dir.name} в {deploy_dir}?", force=force):
+        return
+
+    target = deploy_dir / dist_dir.name
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(dist_dir, target)
+
+    shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+
+
+def _confirm(question: str, *, force: bool | None = None) -> bool:
     """простой y/n в консоли. Вне интерактивного терминала (CI, вызов из скрипта,
     агент без stdin) - False без единого вопроса, а не зависание на input(): не
     у кого спрашивать. isatty() - первая линия защиты, но в MSYS/git-bash на
     Windows даже перенаправленный /dev/null иногда всё равно отвечает True - на
     этот случай input() дополнительно обёрнут в try/except EOFError, а не падает
-    голым трейсбеком"""
+    голым трейсбеком.
+
+    force - ответ уже решён снаружи флагом командной строки (-y/--yes/-n/--no,
+    см. main()) - тогда вопрос вообще не задаётся, ни интерактивно, ни через
+    isatty()-эвристику выше"""
+
+    if force is not None:
+        shell.print(
+            f"{question} - {'да' if force else 'нет'} (флаг -y/--yes или -n/--no)",
+            shell.palette.BIYellow,
+            shell.fillers.caption,
+        )
+        return force
 
     if not sys.stdin.isatty():
         shell.print(
@@ -3108,6 +3165,17 @@ def main(args: list[str]):
         # если не дали аргументы - показываем справку, а не угадываем действие
         args.append("help")
 
+    deploy_confirm: bool | None = None
+    """-y/--yes/-n/--no где угодно в args - готовый ответ на "отправить
+    exe/bin/папку сборки в deploy_dir?" (см. deploy_package/deploy_dist_dir), без
+    единого вопроса. Не убираем флаг из args - позиционные команды (pack_code/
+    unpack_code) индексируют args[3]/args[4] абсолютно, вычёркивание сдвинуло бы
+    их; scan по значению, а не по позиции, эту сдвижку и не заметит"""
+    if "-y" in args or "--yes" in args:
+        deploy_confirm = True
+    elif "-n" in args or "--no" in args:
+        deploy_confirm = False
+
     # ======================== старт ========================
 
     match args[2]:
@@ -3141,14 +3209,19 @@ def main(args: list[str]):
                 # падал своей отдельной непонятной ошибкой (Inno Setup "No files
                 # found..."), а настоящая причина (сама Nuitka упала) терялась
                 return 1
-            return install_package()
+            return install_package(force=deploy_confirm)
 
         case "build" | "make_nuitka":
             # только компиляция - без упаковки в системный пакет (см. "make" выше
-            # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом
+            # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом.
+            # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
+            # (см. deploy_dist_dir), а не готовый .deb/.exe
             upgrade()
             set_mod_meta()
-            return 0 if pack_from_nuitka() else 1
+            if not pack_from_nuitka():
+                return 1
+            deploy_dist_dir(force=deploy_confirm)
+            return 0
 
         case "make_nuitka_debug":
             upgrade()
@@ -3169,7 +3242,7 @@ def main(args: list[str]):
             convert_ui()
 
         case "installer":
-            return install_package()
+            return install_package(force=deploy_confirm)
 
         case "designer":
             run_designer()
@@ -3205,6 +3278,10 @@ def main(args: list[str]):
                 "convert_ui - конвертировать qt-шные .ui в .py файлы\t\t\n"
                 "installer - собрать системный пакет (.deb/Inno Setup .exe) из готовой\n"
                 "\t\tNuitka-сборки, см. [tool.pyencase.installer] в pyproject.toml\n"
+                "-y / --yes - вместе с make/build/installer: сразу ДА на вопрос\n"
+                "\t\t'отправить готовый exe/bin (или папку сборки у build) в\n"
+                "\t\tdeploy_dir?', без единого вопроса (см. [tool.pyencase].deploy_dir)\n"
+                "-n / --no - вместе с make/build/installer: сразу НЕТ на тот же вопрос\n"
                 "designer - запустить редактор qt-шных .ui файлов\t\t\n"
                 "pack_code - упаковать весь код в 1 файл для удобной пересылки\t\n"
                 "unpack_code - распаковать весь код из 1 файла\t\t\t\n"
