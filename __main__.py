@@ -2420,7 +2420,13 @@ def convert_ui():
 
 
 def run_designer():
-    "Команда для запуска designer"
+    """Команда для запуска designer - через ПОЛНЫЙ путь (см. _find_console_script),
+    не голой командой через run_bash(shell=True): re-exec в venv (см. main()/
+    _find_project_venv_python) меняет только sys.executable, PATH процесса не
+    трогает вовсе - venv не "активирован" в шелльном смысле, и голое имя
+    команды через PATH консольный скрипт этого venv (в т.ч. pyside6-designer)
+    не находит, даже когда бинарник реально лежит рядом (тот же приём, что и
+    у pyside6_rcc/pyside_uic выше)"""
 
     src_path = str(Path(proj_conf.get("src_path", "")).absolute())
     # cwd = Path.cwd()
@@ -2434,7 +2440,7 @@ def run_designer():
         shell.palette.BICyan,
         shell.fillers.caption,
     )
-    run_bash("pyside6-designer")
+    run([_find_console_script("pyside6-designer") or "pyside6-designer"])
 
     # os.chdir(cwd)
 
