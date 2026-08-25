@@ -6,6 +6,7 @@ __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
 import argparse
+import html
 import importlib.util
 import math
 import os
@@ -1911,18 +1912,42 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     bin_dir.mkdir(parents=True)
     (bin_dir / package_name).symlink_to(f"/opt/{vendor_org}/{package_name}/{stable_exe_name}")
 
-    _write_desktop_entry(staging, package_name, homename, icon_path, vendor_org)
+    mime_type = _file_association_mime_type(package_name)
+    _write_desktop_entry(staging, package_name, homename, icon_path, vendor_org, mime_type)
+
+    needs_mime_hooks = mime_type is not None
+    if needs_mime_hooks:
+        _write_mime_package_xml(staging, package_name, mime_type)
 
     debian_dir = staging / "DEBIAN"
     debian_dir.mkdir()
     (debian_dir / "control").write_text(
         _control_file(package_name, version, arch), encoding="utf-8"
     )
+    if needs_mime_hooks:
+        _write_maintainer_scripts(debian_dir)
 
     deb_path = output_dir / f"{package_name}_{version}_{arch}.deb"
     _run_dpkg_deb(staging, deb_path)
 
     return deb_path
+
+
+def _file_association_mime_type(package_name: str) -> str | None:
+    """MIME-тип файлов, которые открывает это приложение - производный от
+    [tool.pyencase.installer].file_extension (например ".db" -> "application/
+    x-barriator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
+    как и раньше). СВОЙ, не переиспользующий чужой существующий MIME-тип (для
+    ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
+    glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
+    помощью", не отбирая обработчик по умолчанию (тот же принцип, что и у
+    OpenWithProgids в Windows-инсталляторе, см. _iss_script)"""
+
+    file_extension = proj_conf["installer"].get("file_extension")
+    if not file_extension:
+        return None
+
+    return f"application/x-{package_name.lower()}-{file_extension.lstrip('.').lower()}"
 
 
 def _copy_deb_icon(install_dir: Path) -> Path:
@@ -1933,24 +1958,86 @@ def _copy_deb_icon(install_dir: Path) -> Path:
 
 
 def _write_desktop_entry(
-    staging: Path, package_name: str, homename: str, icon_path: Path, vendor_org: str
+    staging: Path, package_name: str, homename: str, icon_path: Path, vendor_org: str,
+    mime_type: str | None = None,
 ):
     apps_dir = staging / "usr" / "share" / "applications"
     apps_dir.mkdir(parents=True)
 
     icon_installed_path = f"/opt/{vendor_org}/{package_name}/{icon_path.name}"
 
+    # %f - путь к файлу, которым запустили (двойной клик/"Открыть с помощью") -
+    # без него файловый менеджер звал бы Exec БЕЗ аргумента вовсе, тем же путём,
+    # что и голый запуск из меню; см. _file_association_mime_type/MimeType= ниже
+    exec_line = f"Exec=/usr/bin/{package_name} %f\n" if mime_type else f"Exec=/usr/bin/{package_name}\n"
+    mime_line = f"MimeType={mime_type};\n" if mime_type else ""
+
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={homename}\n"
         f"Comment={proj_conf.get('description') or ''}\n"
-        f"Exec=/usr/bin/{package_name}\n"
-        f"Icon={icon_installed_path}\n"
+        + exec_line
+        + f"Icon={icon_installed_path}\n"
         "Terminal=false\n"
         "Categories=Utility;\n"
+        + mime_line
     )
     (apps_dir / f"{package_name}.desktop").write_text(content, encoding="utf-8")
+
+
+def _write_mime_package_xml(staging: Path, package_name: str, mime_type: str):
+    """shared-mime-info XML (/usr/share/mime/packages/<пакет>.xml) - объявляет
+    свой MIME-тип (см. _file_association_mime_type) и его glob (*<file_extension>).
+    Добавляет ТИП в систему - не переопределяет вес/приоритет уже
+    существующего типа с тем же glob'ом (см. её докстринг про application/
+    vnd.sqlite3 у ".db") - на practике это значит "приложение теперь можно
+    выбрать в Открыть с помощью", не "стало обработчиком по умолчанию" """
+
+    mime_dir = staging / "usr" / "share" / "mime" / "packages"
+    mime_dir.mkdir(parents=True)
+
+    file_extension = proj_conf["installer"]["file_extension"]
+    file_type_name = proj_conf["installer"].get("file_type_name") or proj_conf["homename"]
+
+    content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+        f'  <mime-type type="{mime_type}">\n'
+        f"    <comment>{html.escape(str(file_type_name))}</comment>\n"
+        f'    <glob pattern="*{file_extension}"/>\n'
+        "  </mime-type>\n"
+        "</mime-info>\n"
+    )
+    (mime_dir / f"{package_name}.xml").write_text(content, encoding="utf-8")
+
+
+_MAINTAINER_SCRIPT = """#!/bin/sh
+set -e
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+
+if command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database /usr/share/mime || true
+fi
+"""
+"""postinst/postrm - ОДИН и тот же скрипт годится для обоих: и после установки, и
+после удаления пакета нужно одно и то же - перестроить кэши desktop-database/
+mime-database под текущий (уже изменившийся) набор .desktop/mime-XML файлов.
+`|| true` - не валить установку/удаление пакета целиком, если эти утилиты
+(shared-mime-info/desktop-file-utils) на голой системе не стоят вовсе - тогда
+ассоциация просто не подхватится сама, не более того"""
+
+
+def _write_maintainer_scripts(debian_dir: Path):
+    "postinst/postrm - см. _MAINTAINER_SCRIPT. dpkg-deb требует их исполняемыми (0755)"
+
+    for name in ("postinst", "postrm"):
+        script_path = debian_dir / name
+        script_path.write_text(_MAINTAINER_SCRIPT, encoding="utf-8")
+        script_path.chmod(0o755)
 
 
 def _control_file(package_name: str, version: str, arch: str) -> str:
@@ -2094,6 +2181,10 @@ def _iss_script(
     # под своим же именем рядом с бинарником - симметрично _copy_vendor_data() на
     # стороне .deb выше
 
+    changes_associations_line, registry_section = _file_association_iss(
+        installer_conf, homename, stable_exe_name
+    )
+
     return (
         "[Setup]\n"
         + app_id_line
@@ -2115,7 +2206,8 @@ def _iss_script(
         # Setup сам закроет его перед заменой файлов (не молча падает на "файл
         # занят") - но не перезапускает автоматически, пользователь откроет
         # новую версию сам
-        "\n"
+        + changes_associations_line
+        + "\n"
         "[Languages]\n"
         'Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"\n'
         # захардкожено под текущего единственного потребителя (Barriator,
@@ -2144,7 +2236,42 @@ def _iss_script(
         f'Name: "{{group}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"\n'
         f'Name: "{{autodesktop}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"; '
         "Tasks: desktopicon\n"
+        + registry_section
     )
+
+
+def _file_association_iss(installer_conf: dict, homename: str, stable_exe_name: str) -> tuple[str, str]:
+    """(строка "ChangesAssociations=yes" для [Setup], секция [Registry]) - оба
+    пустые, если [tool.pyencase.installer].file_extension не задан (см. её
+    докстринг у _file_association_mime_type - тот же ключ, общий на обе
+    платформы). ProgID - "Открыть с помощью" (OpenWithProgids), НЕ обработчик по
+    умолчанию: ".db" (типичный пример) уже общее, занятое расширение - отбирать
+    его у уже установленного обработчика (обычно СУБД-инструмента) не наше дело,
+    просто добавляем это приложение в список выбора. HKA - "auto" root (HKLM при
+    установке для всех пользователей, HKCU иначе) - тот же режим, что и у
+    DefaultDirName={autopf} выше, чтобы ветка реестра совпадала с реальными
+    правами установки"""
+
+    file_extension = installer_conf.get("file_extension")
+    if not file_extension:
+        return "", ""
+
+    file_type_name = installer_conf.get("file_type_name") or homename
+    progid = homename.replace(" ", "") + file_extension.replace(".", "_")
+
+    registry_section = (
+        "\n[Registry]\n"
+        f'Root: HKA; Subkey: "Software\\Classes\\{file_extension}\\OpenWithProgids"; '
+        f'ValueType: string; ValueName: "{progid}"; ValueData: ""; Flags: uninsdeletevalue\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}"; ValueType: string; '
+        f'ValueName: ""; ValueData: "{file_type_name}"; Flags: uninsdeletekey\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\DefaultIcon"; ValueType: string; '
+        f'ValueName: ""; ValueData: "{{app}}\\{stable_exe_name},0"\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\shell\\open\\command"; ValueType: string; '
+        f'ValueName: ""; ValueData: """{{app}}\\{stable_exe_name}"" ""%1"""\n'
+    )
+
+    return "ChangesAssociations=yes\n", registry_section
 
 
 ############ ======================== INSTALLER END ======================== ############
