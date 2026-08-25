@@ -1494,17 +1494,6 @@ def pack_from_nuitka(debug=False) -> bool:
         # "nofollow", e.g. PyQt5:error.
     ]"""
 
-    import multiprocessing
-
-    jobs = max(1, multiprocessing.cpu_count() // 2)
-    """по ФИЗИЧЕСКИМ ядрам (логические/HT делим пополам - грубая, но обычная
-    оценка), не по multiprocessing.cpu_count() напрямую: с --lto=yes каждый
-    параллельный job компилятора (cl.exe на Windows) держит в памяти большой
-    оптимизируемый translation unit сам по себе, и с job'ом на КАЖДЫЙ логический
-    поток (12 на 6-ядерной/12-поточной машине) это реально забивало память до
-    "compiler is out of heap space in pass 2" и падения всей сборки - см. историю
-    правки"""
-
     compile_args = [
         "--follow-imports",
         "--python-flag=-O",
@@ -1520,7 +1509,18 @@ def pack_from_nuitka(debug=False) -> bool:
         "--enable-plugins=pyside6",
         "--lto=yes",
         # Лучшая оптимизация
-        f"--jobs={jobs}",
+        "--low-memory",
+        # раньше здесь стоял ручной "--jobs=cpu_count()//2" (по ФИЗИЧЕСКИМ ядрам,
+        # не по multiprocessing.cpu_count() напрямую) - с --lto=yes каждый
+        # параллельный job компилятора (cl.exe на Windows) держит в памяти
+        # большой оптимизируемый translation unit сам по себе, и job на КАЖДЫЙ
+        # логический поток (12 на 6-ядерной/12-поточной машине) реально забивало
+        # память до "compiler is out of heap space in pass 2". Ручная оценка
+        # помогла для мелких файлов (openpyxl), но не для по-настоящему больших
+        # (module.pyqtgraph.graphicsItems.ViewBox.ViewBox.c) - --low-memory
+        # специально для этого у самой Nuitka: подразумевает --jobs=1 и вообще
+        # экономнее по памяти на каждом шаге ценой более долгой сборки, не
+        # только числом параллельных job'ов
         ## Оптимизация размера
         "--noinclude-default-mode=error",
         "--noinclude-pytest-mode=nofollow",
