@@ -385,6 +385,45 @@ def _find_console_script(name: str) -> str | None:
     return None
 
 
+def _fix_windows_path():
+    """Один раз, ДО диспетчеризации любой команды (см. _dispatch) - добавить в
+    PATH папку консольных скриптов ЭТОГО интерпретатора. main() заходит в venv
+    ПЕРЕЗАПУСКОМ себя напрямую по пути к venv-python (см.
+    _find_project_venv_python/uv run) - в отличие от настоящей активации шелла
+    (source activate/Activate.ps1) это PATH процесса не трогает вовсе, хотя
+    интерпретатор уже честно работает внутри venv. Голая команда по имени
+    (run_bash(...), shell=True, или просто run(["имя"]) без явного пути) тогда
+    не находит консольные скрипты venv, даже когда бинарник реально лежит
+    рядом - тот же диагноз, что и у _find_console_script, только здесь чинится
+    ОДИН РАЗ на весь процесс, а не для каждого бинарника по отдельности
+    (_find_console_script остаётся - двойная страховка для мест, которые уже
+    резолвят путь сами явно, не полагаясь на голое имя через PATH).
+
+    Восстанавливает то, что раньше называлось fix_windows_env() и терялось при
+    переходе на нынешний venv/uv-вход (см. git-историю tools/pyencase) - тогда
+    это был отдельный ad hoc воркэраунд под конкретно designer, здесь - общий
+    этап входа, для любой будущей команды тоже"""
+
+    executable_dir = Path(sys.executable).parent
+
+    current = os.environ.get("PATH", "").split(os.pathsep)
+    to_add = [
+        str(candidate)
+        for candidate in (
+            executable_dir,
+            executable_dir / "Scripts",
+            executable_dir / "bin",
+        )
+        # см. _find_console_script - venv на Windows кладёт python.exe САМ
+        # внутрь Scripts/, системная установка - в СОСЕДНЮЮ Scripts/ (Linux -
+        # bin/); проверяем все три, лишние для текущей ОС просто не существуют
+        if candidate.is_dir() and str(candidate) not in current
+    ]
+
+    if to_add:
+        os.environ["PATH"] = os.pathsep.join([*to_add, *current])
+
+
 def _find_uv() -> str | None:
     return _find_console_script("uv")
 
@@ -2987,6 +3026,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def _dispatch(argv: list[str]) -> int:
     "разбор уже-без-имени-программы argv через argparse и диспетчеризация - вызывается уже ВНУТРИ venv (см. main())"
+
+    _fix_windows_path()
+    # ОДИН раз на весь запуск, до разбора конкретной команды - см. её докстринг
 
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
