@@ -1,0 +1,655 @@
+"""
+Упаковка готовой сборки в системный пакет (.deb на Linux, Inno Setup .exe на
+Windows) и её доставка в [tool.pyencase].deploy_dir - см. install_package.
+"""
+
+import html
+import os
+import platform
+import shutil
+import sys
+
+from pathlib import Path
+from subprocess import run
+
+from . import _core
+from ._core import _dist_dir, _output_dir, is_linux, shell
+
+def find_executable(dist_dir: Path, homename: str, extension: str) -> Path:
+    "исполняемый файл, который Nuitka --standalone оставила внутри dist_dir"
+
+    matches = list(dist_dir.glob(f"{homename}_*.{extension}"))
+    if not matches:
+        raise FileNotFoundError(f"не нашли {homename}_*.{extension} в {dist_dir}")
+
+    return matches[0]
+
+
+def _vendor_excludes() -> list[str]:
+    return list(_core.proj_conf["installer"].get("vendor_exclude") or [])
+
+
+def _is_vendor_data_file(path: Path) -> bool:
+    """Файл достоин попасть в заводскую копию vendor-данных - см.
+    [tool.pyencase.installer].vendor_exclude (glob-паттерны, например "*.yaml",
+    "readme.txt" - дев-документация/исходники, приложению не нужны) + всегда
+    исключённый служебный .git сабмодуля."""
+
+    if ".git" in path.parts:
+        return False
+
+    return not any(path.match(pattern) for pattern in _vendor_excludes())
+
+
+def _copy_vendor_data(destination_root: Path):
+    """Копия всех [tool.pyencase.installer].vendor_data_dirs (кроме
+    vendor_exclude/.git) под destination_root/<имя_папки>/... - заводской
+    образец, который сам проект досевает в свой per-user конфиг при первом
+    старте (это забота проекта, не installer'а - см. пример в
+    example_pyproject.toml)."""
+
+    for dirname in _core.proj_conf["installer"].get("vendor_data_dirs") or []:
+        source = Path(dirname)
+        if not source.is_dir():
+            continue
+
+        for item in source.rglob("*"):
+            if item.is_dir() or not _is_vendor_data_file(item):
+                continue
+
+            target = destination_root / dirname / item.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+
+
+def _vendor_org() -> str:
+    "org-папка установки ({app}\\<vendor_org> на винде, /opt/<vendor_org> на линуксе) - см. vendor_org в конфиге"
+
+    return str(_core.proj_conf["installer"].get("vendor_org") or _core.proj_conf["homename"])
+
+
+def install_package(*, force: bool | None = None):
+    """Собрать системный пакет из уже готовой Nuitka --standalone сборки
+    (output/<имя_пакета>.dist/, см. `python -m tools.pyencase make`): .deb на
+    linux (/opt/<vendor_org>/<пакет> + симлинк в /usr/bin), инсталлятор Inno
+    Setup (.exe) на windows (Program Files\\<vendor_org>\\<Имя>) - требует секцию
+    [tool.pyencase.installer] в pyproject.toml проекта (см.
+    example_pyproject.toml). vendor_data_dirs (например settings/ у Barriator -
+    конфигурация.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
+    досевает уже само приложение при первом старте - это забота самого проекта,
+    не installer'а.
+
+    force - см. deploy_package()/_confirm() - -y/--yes/-n/--no из командной строки"""
+
+    global shutil, uuid
+    import shutil
+    import uuid
+    # ленивые - нужны только этой команде, остальные (make/convert_ui/...) их не
+    # тянут; global делает имена видимыми и хелперам ниже (_build_deb,
+    # _build_windows_installer и т.п.), которые install_package() вызывает дальше -
+    # без этого пришлось бы дублировать те же 2 import в каждом из них
+
+    if "installer" not in _core.proj_conf:
+        shell.print(
+            "Нет секции [tool.pyencase.installer] в pyproject.toml - см. example_pyproject.toml",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return 1
+
+    dist_dir = _dist_dir()
+
+    if not dist_dir.is_dir():
+        shell.print(
+            f"{dist_dir} не найден - сначала соберите Nuitka`й: python -m tools.pyencase make",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return 1
+
+    output_dir = _output_dir()
+
+    if is_linux():
+        package_path = _build_deb(dist_dir, output_dir)
+    else:
+        package_path = _build_windows_installer(dist_dir, output_dir)
+
+    shell.print(f"Готово: {package_path}", shell.palette.BIGreen, shell.fillers.caption)
+
+    deploy_package(package_path, force=force)
+
+    return 0
+
+
+def deploy_package(package_path: Path, *, force: bool | None = None):
+    """скопировать готовый пакет (см. install_package) в deploy_dir из
+    [tool.pyencase] (например сетевая шара с готовыми сборками) - если он вообще
+    задан в pyproject.toml, ЕСТЬ ПРЯМО СЕЙЧАС (сеть/шара могут быть недоступны в
+    моменте - не роняем сборку из-за этого) и пользователь подтвердил копирование.
+    Любой из трёх случаев - тихо ничего не делаем, deploy_dir тут удобство, а не
+    обязательный шаг.
+
+    force - см. _confirm(): -y/--yes/-n/--no из командной строки решают за
+    пользователя, без единого вопроса"""
+
+    deploy_dir_conf = _core.proj_conf.get("deploy_dir")
+    if not deploy_dir_conf:
+        return
+
+    deploy_dir = Path(str(deploy_dir_conf))
+
+    if not deploy_dir.is_dir():
+        shell.print(
+            f"deploy_dir не найден или недоступен ({deploy_dir}) - копирование пропущено",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return
+
+    if not _confirm(f"Скопировать {package_path.name} в {deploy_dir}?", force=force):
+        return
+
+    global shutil
+    import shutil
+
+    target = deploy_dir / package_path.name
+    shutil.copyfile(package_path, target)
+
+    shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+
+
+def deploy_dist_dir(*, force: bool | None = None):
+    """скопировать ЦЕЛИКОМ папку сборки (см. _dist_dir - Nuitka --standalone, до
+    какой-либо упаковки в системный пакет) в deploy_dir - та же осторожная логика,
+    что и у deploy_package (см. её докстринг): нет deploy_dir в конфиге / он
+    недоступен / сборки ещё нет / отказ подтверждения - тихо ничего не делаем.
+
+    Отдельная функция, а не переиспользование deploy_package: та копирует ОДИН
+    файл (готовый .deb/.exe), здесь же нужно скопировать целую ДИРЕКТОРИЮ (см.
+    "build"/"make_nuitka" в main() - они останавливаются на голой Nuitka-сборке,
+    без упаковки, и посылать им нечего, кроме самой этой папки)"""
+
+    deploy_dir_conf = _core.proj_conf.get("deploy_dir")
+    if not deploy_dir_conf:
+        return
+
+    deploy_dir = Path(str(deploy_dir_conf))
+
+    if not deploy_dir.is_dir():
+        shell.print(
+            f"deploy_dir не найден или недоступен ({deploy_dir}) - копирование пропущено",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return
+
+    dist_dir = _dist_dir()
+    if not dist_dir.is_dir():
+        return
+        # сборка не удалась (или это не --standalone) - копировать нечего
+
+    if not _confirm(f"Скопировать папку сборки {dist_dir.name} в {deploy_dir}?", force=force):
+        return
+
+    target = deploy_dir / dist_dir.name
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(dist_dir, target)
+
+    shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+
+
+def _confirm(question: str, *, force: bool | None = None) -> bool:
+    """простой y/n в консоли. Вне интерактивного терминала (CI, вызов из скрипта,
+    агент без stdin) - False без единого вопроса, а не зависание на input(): не
+    у кого спрашивать. isatty() - первая линия защиты, но в MSYS/git-bash на
+    Windows даже перенаправленный /dev/null иногда всё равно отвечает True - на
+    этот случай input() дополнительно обёрнут в try/except EOFError, а не падает
+    голым трейсбеком.
+
+    force - ответ уже решён снаружи флагом командной строки (-y/--yes/-n/--no,
+    см. main()) - тогда вопрос вообще не задаётся, ни интерактивно, ни через
+    isatty()-эвристику выше"""
+
+    if force is not None:
+        shell.print(
+            f"{question} - {'да' if force else 'нет'} (флаг -y/--yes или -n/--no)",
+            shell.palette.BIYellow,
+            shell.fillers.caption,
+        )
+        return force
+
+    if not sys.stdin.isatty():
+        shell.print(
+            f"{question} - терминал не интерактивный, пропускаем без подтверждения",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return False
+
+    try:
+        answer = input(f"{question} [y/N] ").strip().lower()
+    except EOFError:
+        shell.print(
+            f"{question} - stdin пуст, пропускаем без подтверждения",
+            shell.palette.BIYellow,
+            shell.fillers.warning,
+        )
+        return False
+
+    return answer in ("y", "yes", "д", "да")
+
+
+_ARCH_MAP = {"x86_64": "amd64", "aarch64": "arm64", "armv7l": "armhf"}
+"platform.machine() -> имя архитектуры в терминах Debian (dpkg --print-architecture)"
+
+
+def _debian_arch() -> str:
+    return _ARCH_MAP.get(platform.machine(), platform.machine())
+
+
+def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
+    """Собрать .deb из готовой Nuitka --standalone сборки. Устанавливает в
+    /opt/<vendor_org>/<пакет>/ (самодостаточный бандл со своими библиотеками, как
+    у Chrome/Slack/VSCode - НЕ /usr/lib, там ожидают систему пакетной зависимости
+    между .so, а Nuitka всё носит с собой) + симлинк /usr/bin/<пакет> для запуска
+    из любого места + .desktop-запись.
+
+    Апдейт по версии: Package остаётся тем же именем при каждой сборке, а Version -
+    из pyproject.toml - этого достаточно, чтобы dpkg сам считал новый .deb
+    обновлением уже стоящего пакета (не отдельным новым), а не заменой: при `dpkg -i`
+    он САМ удаляет файлы, которые были в СТАРОЙ версии пакета, но которых нет в
+    новой. Бинарник дополнительно переименовываем в СТАБИЛЬНОЕ имя (без версии в
+    названии файла, как кладёт Nuitka) - не полагаемся только на diff dpkg, симлинк
+    /usr/bin/<пакет> при этом тоже не нужно переписывать на новый путь при апдейте."""
+
+    vendor_org = _vendor_org()
+    # БЕЗ .lower(): раньше принудительно приводили к нижнему регистру, следуя
+    # обычаю Linux-пакетов класть вендорскую папку строчными - но vendor_org это
+    # БРЕНД (см. app.setOrganizationName("Valcom") в barriator/app.py, тот же
+    # регистр везде в репозитории), Debian Policy строчных для /opt не требует
+    # (обязателен нижний регистр только у самого имени .deb-пакета - package_name
+    # ниже, его не трогаем)
+    package_name = str(_core.proj_conf["modname"])
+    version = str(_core.proj_conf["version"])
+    arch = _debian_arch()
+    homename = str(_core.proj_conf["homename"])
+
+    executable = find_executable(dist_dir, homename, "bin")
+
+    staging = output_dir / "deb" / f"{package_name}_{version}_{arch}"
+    if staging.exists():
+        shutil.rmtree(staging)
+
+    install_dir = staging / "opt" / vendor_org / package_name
+    shutil.copytree(dist_dir, install_dir)
+
+    stable_exe_name = package_name
+    (install_dir / executable.name).rename(install_dir / stable_exe_name)
+
+    _copy_vendor_data(install_dir)
+    icon_path = _copy_deb_icon(install_dir)
+
+    bin_dir = staging / "usr" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / package_name).symlink_to(f"/opt/{vendor_org}/{package_name}/{stable_exe_name}")
+
+    mime_type = _file_association_mime_type(package_name)
+    _write_desktop_entry(staging, package_name, homename, icon_path, vendor_org, mime_type)
+
+    needs_mime_hooks = mime_type is not None
+    if needs_mime_hooks:
+        _write_mime_package_xml(staging, package_name, mime_type)
+
+    debian_dir = staging / "DEBIAN"
+    debian_dir.mkdir()
+    (debian_dir / "control").write_text(
+        _control_file(package_name, version, arch), encoding="utf-8"
+    )
+    if needs_mime_hooks:
+        _write_maintainer_scripts(debian_dir)
+
+    deb_path = output_dir / f"{package_name}_{version}_{arch}.deb"
+    _run_dpkg_deb(staging, deb_path)
+
+    return deb_path
+
+
+def _file_association_mime_type(package_name: str) -> str | None:
+    """MIME-тип файлов, которые открывает это приложение - производный от
+    [tool.pyencase.installer].file_extension (например ".db" -> "application/
+    x-barriator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
+    как и раньше). СВОЙ, не переиспользующий чужой существующий MIME-тип (для
+    ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
+    glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
+    помощью", не отбирая обработчик по умолчанию (тот же принцип, что и у
+    OpenWithProgids в Windows-инсталляторе, см. _iss_script)"""
+
+    file_extension = _core.proj_conf["installer"].get("file_extension")
+    if not file_extension:
+        return None
+
+    return f"application/x-{package_name.lower()}-{file_extension.lstrip('.').lower()}"
+
+
+def _copy_deb_icon(install_dir: Path) -> Path:
+    icon_source = Path(_core.proj_conf["icon"])
+    icon_dest = install_dir / icon_source.name
+    shutil.copy2(icon_source, icon_dest)
+    return icon_dest
+
+
+def _write_desktop_entry(
+    staging: Path, package_name: str, homename: str, icon_path: Path, vendor_org: str,
+    mime_type: str | None = None,
+):
+    apps_dir = staging / "usr" / "share" / "applications"
+    apps_dir.mkdir(parents=True)
+
+    icon_installed_path = f"/opt/{vendor_org}/{package_name}/{icon_path.name}"
+
+    # %f - путь к файлу, которым запустили (двойной клик/"Открыть с помощью") -
+    # без него файловый менеджер звал бы Exec БЕЗ аргумента вовсе, тем же путём,
+    # что и голый запуск из меню; см. _file_association_mime_type/MimeType= ниже
+    exec_line = f"Exec=/usr/bin/{package_name} %f\n" if mime_type else f"Exec=/usr/bin/{package_name}\n"
+    mime_line = f"MimeType={mime_type};\n" if mime_type else ""
+
+    content = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={homename}\n"
+        f"Comment={_core.proj_conf.get('description') or ''}\n"
+        + exec_line
+        + f"Icon={icon_installed_path}\n"
+        "Terminal=false\n"
+        "Categories=Utility;\n"
+        + mime_line
+    )
+    (apps_dir / f"{package_name}.desktop").write_text(content, encoding="utf-8")
+
+
+def _write_mime_package_xml(staging: Path, package_name: str, mime_type: str):
+    """shared-mime-info XML (/usr/share/mime/packages/<пакет>.xml) - объявляет
+    свой MIME-тип (см. _file_association_mime_type) и его glob (*<file_extension>).
+    Добавляет ТИП в систему - не переопределяет вес/приоритет уже
+    существующего типа с тем же glob'ом (см. её докстринг про application/
+    vnd.sqlite3 у ".db") - на practике это значит "приложение теперь можно
+    выбрать в Открыть с помощью", не "стало обработчиком по умолчанию" """
+
+    mime_dir = staging / "usr" / "share" / "mime" / "packages"
+    mime_dir.mkdir(parents=True)
+
+    file_extension = _core.proj_conf["installer"]["file_extension"]
+    file_type_name = _core.proj_conf["installer"].get("file_type_name") or _core.proj_conf["homename"]
+
+    content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+        f'  <mime-type type="{mime_type}">\n'
+        f"    <comment>{html.escape(str(file_type_name))}</comment>\n"
+        f'    <glob pattern="*{file_extension}"/>\n'
+        "  </mime-type>\n"
+        "</mime-info>\n"
+    )
+    (mime_dir / f"{package_name}.xml").write_text(content, encoding="utf-8")
+
+
+_MAINTAINER_SCRIPT = """#!/bin/sh
+set -e
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+
+if command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database /usr/share/mime || true
+fi
+"""
+"""postinst/postrm - ОДИН и тот же скрипт годится для обоих: и после установки, и
+после удаления пакета нужно одно и то же - перестроить кэши desktop-database/
+mime-database под текущий (уже изменившийся) набор .desktop/mime-XML файлов.
+`|| true` - не валить установку/удаление пакета целиком, если эти утилиты
+(shared-mime-info/desktop-file-utils) на голой системе не стоят вовсе - тогда
+ассоциация просто не подхватится сама, не более того"""
+
+
+def _write_maintainer_scripts(debian_dir: Path):
+    "postinst/postrm - см. _MAINTAINER_SCRIPT. dpkg-deb требует их исполняемыми (0755)"
+
+    for name in ("postinst", "postrm"):
+        script_path = debian_dir / name
+        script_path.write_text(_MAINTAINER_SCRIPT, encoding="utf-8")
+        script_path.chmod(0o755)
+
+
+def _control_file(package_name: str, version: str, arch: str) -> str:
+    maintainer = (_core.proj_conf.get("author_bio") or "unknown").splitlines()[0] or "unknown"
+
+    return (
+        f"Package: {package_name}\n"
+        f"Version: {version}\n"
+        "Section: utils\n"
+        "Priority: optional\n"
+        f"Architecture: {arch}\n"
+        "Depends: libc6 (>= 2.31)\n"
+        # Nuitka --standalone тащит зависимости (например PySide6/Qt) с собой
+        # (rpath на свои .so рядом с бинарником) - системе не нужны ни python3, ни
+        # системные копии этих библиотек. Минимальный базовый Depends без
+        # dpkg-shlibdeps - можно уточнить точнее позже, если на совсем голой
+        # системе не хватит какой-то низкоуровневой библиотеки
+        f"Maintainer: {maintainer}\n"
+        f"Description: {_core.proj_conf.get('description') or package_name}\n"
+    )
+
+
+def _run_dpkg_deb(staging: Path, deb_path: Path):
+    try:
+        run(
+            ["dpkg-deb", "--build", "--root-owner-group", str(staging), str(deb_path)],
+            check=True,
+        )
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            "dpkg-deb не найден - .deb можно собрать только на Debian-based "
+            "дистрибутиве (Ubuntu/Debian/Mint/...)"
+        ) from exc
+
+
+def _stable_app_id_guid(homename: str) -> str:
+    """GUID для Inno Setup AppId, если он не задан явно в pyproject.toml
+    ([tool.pyencase.installer].app_id_guid) - детерминированный (uuid5 от
+    homename), поэтому одинаковый между сборками ОДНОГО проекта без необходимости
+    вручную генерировать его и хардкодить в конфиге самостоятельно. По этому GUID
+    Windows/Inno Setup узнаёт "это обновление уже стоящего приложения", а не
+    отдельное новое - если у проекта уже есть более ранние инсталляции со СВОИМ
+    ранее захардкоженным GUID, задайте его явно через app_id_guid, иначе апдейт
+    сломается у тех, кто уже поставил сборку до перехода на pyencase."""
+
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"pyencase-installer-{homename}")).upper()
+
+
+def _build_windows_installer(dist_dir: Path, output_dir: Path) -> Path:
+    """Собрать setup.exe через Inno Setup (ISCC.exe). vendor_data_dirs (кроме
+    vendor_exclude/.git) кладём read-only рядом с бинарником ({app}\\<имя_папки>) -
+    как и на Linux, сам процесс досеет per-user app_config_dir() из них при первом
+    старте. Никакого копирования в {userappdata} самим инсталлятором не делаем -
+    та же логика, что и на Linux, где инсталлятор ставится от root'а и понятия не
+    имеет, под каким пользователем приложение потом реально запустят.
+
+    Апдейт по версии (см. AppId/CloseApplications/[InstallDelete] внутри
+    _iss_script) - при повторном запуске инсталлятора новой версии: закрывает уже
+    запущенную старую, стирает весь старый каталог установки, кладёт новую версию
+    набело. Без этого пользователь мог бы годами гонять старый .exe, даже поставив
+    поверх "обновление"."""
+
+    iscc = _find_iscc()
+    homename = str(_core.proj_conf["homename"])
+    version = str(_core.proj_conf["version"])
+
+    versioned_exe = find_executable(dist_dir, homename, "exe")
+    stable_exe_name = f"{homename}.exe"
+    # стабильное имя (НЕ меняется от версии к версии, в отличие от файла, который
+    # реально кладёт Nuitka) - критично для апдейта: именно по совпадению ПУТИ
+    # Windows Restart Manager понимает, что запущенный процесс держит файл,
+    # который сейчас будет перезаписан, и CloseApplications успевает его закрыть
+    # ДО того, как копирование файлов упрётся в "файл занят другим процессом"
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    script_path = output_dir / "installer.iss"
+    script_path.write_text(
+        _iss_script(dist_dir, output_dir, versioned_exe.name, stable_exe_name),
+        encoding="utf-8",
+    )
+
+    run([str(iscc), str(script_path)], check=True)
+
+    return output_dir / f"{homename}_{version}_setup.exe"
+
+
+def _find_iscc() -> Path:
+    "ISCC.exe - на PATH или в стандартном месте установки Inno Setup"
+
+    on_path = shutil.which("ISCC") or shutil.which("ISCC.exe")
+    if on_path:
+        return Path(on_path)
+
+    for env_var, subpath in (
+        ("ProgramFiles(x86)", "Inno Setup 6"),
+        ("ProgramFiles", "Inno Setup 6"),
+        # `winget install JRSoftware.InnoSetup` (без прав администратора) ставит
+        # именно сюда, а не в Program Files - реально проверено на боевой машине
+        ("LocalAppData", "Programs\\Inno Setup 6"),
+    ):
+        base = os.environ.get(env_var)
+        if not base:
+            continue
+
+        candidate = Path(base) / subpath / "ISCC.exe"
+        if candidate.exists():
+            return candidate
+
+    raise FileNotFoundError(
+        "ISCC.exe (Inno Setup) не найден - установите https://jrsoftware.org/isdl.php "
+        "или добавьте ISCC.exe в PATH"
+    )
+
+
+def _iss_script(
+    dist_dir: Path, output_dir: Path, versioned_exe_name: str, stable_exe_name: str
+) -> str:
+    installer_conf = _core.proj_conf["installer"]
+    homename = str(_core.proj_conf["homename"])
+    version = str(_core.proj_conf["version"])
+    vendor_org = _vendor_org()
+    app_id_guid = installer_conf.get("app_id_guid") or _stable_app_id_guid(homename)
+
+    icon = Path(_core.proj_conf["icon"]).resolve()
+    dist_dir = dist_dir.resolve()
+
+    app_id_line = "AppId={{" + app_id_guid + "}}\n"
+    # Inno Setup читает одиночные {...} как ссылку на константу ({app}, {group}...) -
+    # чтобы получить буквальную фигурную скобку, её нужно удвоить: {{ и }} в
+    # исходнике .iss дают на выходе один буквальный "{" и "}" вокруг GUID. Собираем
+    # строку отдельно от f-строк ниже, чтобы не путаться в двойном экранировании
+
+    excludes = ",".join([*_vendor_excludes(), ".git"])
+    vendor_lines = "".join(
+        f'Source: "{Path(dirname).resolve()}\\*"; DestDir: "{{app}}\\{dirname}"; '
+        f'Excludes: "{excludes}"; Flags: recursesubdirs ignoreversion\n'
+        for dirname in installer_conf.get("vendor_data_dirs") or []
+        if Path(dirname).is_dir()
+    )
+    # каждая vendor_data_dirs (например settings/ у Barriator) едет СВОЕЙ строкой
+    # под своим же именем рядом с бинарником - симметрично _copy_vendor_data() на
+    # стороне .deb выше
+
+    changes_associations_line, registry_section = _file_association_iss(
+        installer_conf, homename, stable_exe_name
+    )
+
+    return (
+        "[Setup]\n"
+        + app_id_line
+        + f"AppName={homename}\n"
+        f"AppVersion={version}\n"
+        f"DefaultDirName={{autopf}}\\{vendor_org}\\{homename}\n"
+        f"DefaultGroupName={homename}\n"
+        f"OutputDir={output_dir.resolve()}\n"
+        f"OutputBaseFilename={homename}_{version}_setup\n"
+        f"SetupIconFile={icon}\n"
+        "Compression=lzma2\n"
+        "SolidCompression=yes\n"
+        "ArchitecturesInstallIn64BitMode=x64compatible\n"
+        f"UninstallDisplayIcon={{app}}\\{stable_exe_name}\n"
+        "DisableProgramGroupPage=yes\n"
+        "CloseApplications=yes\n"
+        "RestartApplications=no\n"
+        # апдейт "поверх работающей" версии: если приложение сейчас запущено,
+        # Setup сам закроет его перед заменой файлов (не молча падает на "файл
+        # занят") - но не перезапускает автоматически, пользователь откроет
+        # новую версию сам
+        + changes_associations_line
+        + "\n"
+        "[Languages]\n"
+        'Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"\n'
+        # захардкожено под текущего единственного потребителя (Barriator,
+        # русскоязычный интерфейс) - при желании вынести под ещё один ключ
+        # [tool.pyencase.installer].inno_languages, когда появится реальный
+        # проект-потребитель с другой локалью
+        "\n"
+        "[InstallDelete]\n"
+        'Type: filesandordirs; Name: "{app}"\n'
+        # стереть ВЕСЬ старый каталог установки перед копированием новых файлов -
+        # гарантирует, что после обновления не останется ни старых .dll/.pyd
+        # предыдущей сборки, ни устаревших vendor-данных
+        "\n"
+        "[Tasks]\n"
+        'Name: "desktopicon"; Description: "Создать значок на рабочем столе"; '
+        'GroupDescription: "Дополнительные значки:"\n'
+        "\n"
+        "[Files]\n"
+        f'Source: "{dist_dir}\\{versioned_exe_name}"; DestDir: "{{app}}"; '
+        f'DestName: "{stable_exe_name}"; Flags: ignoreversion\n'
+        f'Source: "{dist_dir}\\*"; DestDir: "{{app}}"; '
+        f'Excludes: "{versioned_exe_name}"; Flags: recursesubdirs ignoreversion\n'
+        + vendor_lines
+        + "\n"
+        "[Icons]\n"
+        f'Name: "{{group}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"\n'
+        f'Name: "{{autodesktop}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"; '
+        "Tasks: desktopicon\n"
+        + registry_section
+    )
+
+
+def _file_association_iss(installer_conf: dict, homename: str, stable_exe_name: str) -> tuple[str, str]:
+    """(строка "ChangesAssociations=yes" для [Setup], секция [Registry]) - оба
+    пустые, если [tool.pyencase.installer].file_extension не задан (см. её
+    докстринг у _file_association_mime_type - тот же ключ, общий на обе
+    платформы). ProgID - "Открыть с помощью" (OpenWithProgids), НЕ обработчик по
+    умолчанию: ".db" (типичный пример) уже общее, занятое расширение - отбирать
+    его у уже установленного обработчика (обычно СУБД-инструмента) не наше дело,
+    просто добавляем это приложение в список выбора. HKA - "auto" root (HKLM при
+    установке для всех пользователей, HKCU иначе) - тот же режим, что и у
+    DefaultDirName={autopf} выше, чтобы ветка реестра совпадала с реальными
+    правами установки"""
+
+    file_extension = installer_conf.get("file_extension")
+    if not file_extension:
+        return "", ""
+
+    file_type_name = installer_conf.get("file_type_name") or homename
+    progid = homename.replace(" ", "") + file_extension.replace(".", "_")
+
+    registry_section = (
+        "\n[Registry]\n"
+        f'Root: HKA; Subkey: "Software\\Classes\\{file_extension}\\OpenWithProgids"; '
+        f'ValueType: string; ValueName: "{progid}"; ValueData: ""; Flags: uninsdeletevalue\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}"; ValueType: string; '
+        f'ValueName: ""; ValueData: "{file_type_name}"; Flags: uninsdeletekey\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\DefaultIcon"; ValueType: string; '
+        f'ValueName: ""; ValueData: "{{app}}\\{stable_exe_name},0"\n'
+        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\shell\\open\\command"; ValueType: string; '
+        f'ValueName: ""; ValueData: """{{app}}\\{stable_exe_name}"" ""%1"""\n'
+    )
+
+    return "ChangesAssociations=yes\n", registry_section
