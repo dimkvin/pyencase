@@ -3122,6 +3122,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser("designer", help="запустить редактор qt-шных .ui файлов")
 
+    screenshot_parser = subparsers.add_parser(
+        "screenshot",
+        help="сграбить окна offscreen-Qt-скрипта в PNG без живого дисплея (см. _screenshot.py) - "
+        "свой проект или чужой, годится и по SSH без монитора",
+    )
+    screenshot_parser.add_argument(
+        "target", help="путь к запускаемому .py скрипту (сам поднимает QApplication)"
+    )
+    screenshot_parser.add_argument(
+        "output", nargs="?", default="screenshot",
+        help="префикс имени файла(ов) - по умолчанию 'screenshot' в текущей директории",
+    )
+    screenshot_parser.add_argument(
+        "--wait-ms", type=int, default=500,
+        help="сколько ждать (мс) после старта event loop цели перед захватом (по умолчанию 500)",
+    )
+
     pack_code_parser = subparsers.add_parser(
         "pack_code", help="упаковать весь код в 1 файл для удобной пересылки"
     )
@@ -3244,6 +3261,11 @@ def _dispatch(argv: list[str]) -> int:
         case "designer":
             run_designer()
             convert_ui()
+
+        case "screenshot":
+            from tools.pyencase._screenshot import main as screenshot_main
+
+            return screenshot_main([args.target, args.output, str(args.wait_ms)])
 
         case "pack_code":
             pack_code(args.src_dir, args.dump_file)
