@@ -314,9 +314,22 @@ def main(argv: list[str]) -> int:
     раньше именно так и ловилась хрупкость путей с пробелами/спецсимволами)"""
 
     if not _already_in_venv():
+        self_module = ["-m", __package__ or "pyencase"]
+        """чем перезапускать САМИХ СЕБЯ - МОДУЛЕМ (-m пакет), а не путём файла.
+        Раньше здесь стоял str(Path(__file__).absolute()) - и это работало,
+        пока весь pyencase был одним монолитным __main__.py без единого
+        относительного импорта. После разбиения на модули (_core/_compile/...)
+        запуск файлом оставляет ребёнка БЕЗ пакета, и первый же `from . import
+        _core` падает "attempted relative import with no known parent package"
+        ещё на импортах, до любой команды. __package__ берём у себя же: при
+        обычном `python -m tools.pyencase` это "tools.pyencase" (сабмодуль
+        внутри хозяйского проекта), у установленного пакетом - "pyencase"
+        (см. cli_entrypoint/[project.scripts]) - так работает в обоих случаях,
+        без зашитого имени хозяйской папки"""
+
         venv_python = _find_project_venv_python()
         if venv_python is not None:
-            result = run([str(venv_python), str(Path(__file__).absolute()), *argv[1:]])
+            result = run([str(venv_python), *self_module, *argv[1:]])
             return result.returncode
 
         uv_path = _ensure_uv_available()
@@ -326,7 +339,7 @@ def main(argv: list[str]) -> int:
         # pyinstaller/qrcode) - проверено эмпирически, см. докстринг _uv_sync
         result = run(
             [uv_path, "run", "--all-packages", "--all-extras", "python",
-             str(Path(__file__).absolute()), *argv[1:]]
+             *self_module, *argv[1:]]
         )
         return result.returncode
 
