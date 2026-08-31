@@ -58,9 +58,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         f"{shell.palette.BIWhite}pyencase [аргумент]\n"
         "  - если pyencase установлен через pip (pip install pyencase)\n"
         "python3 -m tools.pyencase [аргумент]\n"
-        "  - если подключён сабмодулем внутри проекта (более общий случай)\n"
-        "python ./tools/pyencase/__main__.py [аргумент]\n"
-        f"  - более удобный (не везде получится){shell.palette.NC}"
+        f"  - если подключён сабмодулем внутри проекта (более общий случай){shell.palette.NC}"
+        # запуск ПУТЁМ ФАЙЛА (python ./tools/pyencase/__main__.py) здесь раньше
+        # предлагался третьим вариантом - он больше не работает в принципе: после
+        # разбиения на модули (_core/_compile/...) файл, запущенный без пакета,
+        # падает на первом же относительном импорте. Только -m, см. main()
     )
 
     parser = argparse.ArgumentParser(
