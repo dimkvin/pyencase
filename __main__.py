@@ -63,9 +63,10 @@ def _target_parent() -> argparse.ArgumentParser:
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument(
         "build_target", nargs="?", default="1",
-        help="что собирать: '1' (по умолчанию - основной проект, [tool.pyencase] "
-        "как раньше), '2'/'3'/... (доп. цель по порядку объявления в "
-        "[[tool.pyencase.targets]]), 'все'/'all' (все разом)",
+        help="что собирать: '1'/'2'/'3'/... - номер цели по порядку объявления в "
+        "[[tool.pyencase.targets]] (по умолчанию '1'; без единого [[targets]] "
+        "вовсе - весь [tool.pyencase] как есть, тем же духом, что и раньше), "
+        "'все'/'all' (все цели разом)",
     )
     return parent
 

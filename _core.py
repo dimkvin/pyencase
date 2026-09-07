@@ -138,24 +138,26 @@ def proj_conf_init():
 
 def resolve_targets(spec: str) -> list[dict]:
     """Какие цели сборки собрать - см. [[tool.pyencase.targets]] в
-    example_pyproject.toml. Проект по умолчанию (номер "1") - плоские ключи
-    самого [tool.pyencase] (icon/homename/src_path/modname), КАК И РАНЬШЕ, до
-    появления targets - обратная совместимость для проектов без единого
-    target'а вовсе. Каждый доп. [[tool.pyencase.targets]] - НОМЕРА С 2 ПО
-    ПОРЯДКУ ОБЪЯВЛЕНИЯ, override теми же 4 ключами поверх общих (author_bio/
-    version/deploy_dir/... остаются от проекта в целом, если target их не
-    переопределяет явно).
+    example_pyproject.toml. Цели РАВНОПРАВНЫ - каждая просто элемент массива
+    [[tool.pyencase.targets]], НОМЕРА ПО ПОРЯДКУ ОБЪЯВЛЕНИЯ (targets[0] - "1",
+    targets[1] - "2", ...), поверх общих ключей САМОГО [tool.pyencase] (author_bio/
+    version/deploy_dir/output_dir/icon/... - общее на все цели разом, если
+    конкретная цель явно не переопределяет ключ своим значением).
 
-    spec - "1"/"2"/... (какой ОДИН target) или "все"/"all" (все разом, по
-    порядку: сначала "1", потом доп. targets). Регистр spec не важен.
-    ValueError на нечисловой spec, не являющийся "все"/"all", или на номер вне
-    диапазона 1..N - вызывающий (argparse-обработчик в __main__.py) сам решает,
-    что показать пользователю."""
+    Проект БЕЗ единого [[tool.pyencase.targets]] вовсе (простой случай -
+    обратная совместимость для проектов, которым не нужно несколько целей) -
+    единственная неявная цель "1" - весь [tool.pyencase] как есть, тем же
+    духом, что и раньше до появления targets.
 
-    base = {key: value for key, value in proj_conf.items() if key != "targets"}
-    extra_targets = proj_conf.get("targets") or []
+    spec - "1"/"2"/... (какая ОДНА цель) или "все"/"all" (все разом, по
+    порядку объявления). Регистр spec не важен. ValueError на нечисловой spec,
+    не являющийся "все"/"all", или на номер вне диапазона 1..N - вызывающий
+    (argparse-обработчик в __main__.py) сам решает, что показать пользователю."""
 
-    all_confs = [base] + [{**base, **override} for override in extra_targets]
+    shared = {key: value for key, value in proj_conf.items() if key != "targets"}
+    targets = proj_conf.get("targets") or []
+
+    all_confs = [{**shared, **target} for target in targets] if targets else [shared]
 
     spec_norm = spec.strip().lower()
     if spec_norm in ("все", "all"):

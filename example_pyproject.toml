@@ -86,6 +86,16 @@ members = ["tools/pyencase"]
 
 [tool.pyencase]
 # ---- обязательные для большинства команд ----
+#
+# ПРОЕКТ С ОДНОЙ ЦЕЛЬЮ СБОРКИ (обычный случай) - homename/src_path/icon прямо
+# здесь, как ниже. Нужно НЕСКОЛЬКО целей (несколько exe из одного репозитория,
+# например основное приложение + маленький служебный инструмент) - см.
+# "[[tool.pyencase.targets]]" в конце файла: тогда ЭТИ ТРИ ключа переезжают
+# внутрь массива targets (по одному элементу на цель, все равноправны), а
+# здесь, на этом же месте, остаётся только то, что общее для ВСЕХ целей разом
+# (author_bio/version - те и так всегда из [project], output_dir/deploy_dir -
+# опционально ниже). Не смешивайте два стиля - или все identity-ключи (homename/
+# src_path/icon) здесь, или все в targets, не часть тут и часть там
 
 homename = "MyProject"
 # имя корневой папки проекта (как она называется на диске/в репозитории) - НЕ то же
@@ -194,25 +204,47 @@ vendor_org = "MyCompany"
 # файла (Windows - в списке "Открыть с помощью"; Linux - в описании MIME-типа),
 # по умолчанию homename
 
-# ---- НЕОБЯЗАТЕЛЬНО: доп. цели сборки (несколько exe из одного репозитория) ----
-
+# ---- НЕОБЯЗАТЕЛЬНО: НЕСКОЛЬКО целей сборки (несколько exe из одного репозитория) ----
+#
+# Если целей больше одной - ЗАБУДЬТЕ про homename/src_path/icon наверху этого
+# файла (см. её же комментарий) и опишите КАЖДУЮ цель РАВНОПРАВНЫМ элементом
+# массива [[tool.pyencase.targets]], в т.ч. и то, что раньше было бы "основным
+# проектом" - никакой из целей не отдаётся особый статус. Номер цели ("1"/"2"/
+# "3"/...) - просто порядок объявления в этом массиве, с единицы. Каждый
+# элемент наследует ОБЩИЕ ключи из [tool.pyencase] выше (author_bio/version -
+# те и так всегда из [project], output_dir/deploy_dir, и любые прямые ключи,
+# которые вы всё-таки оставите на месте homename/src_path/icon - например если
+# у всех целей ОДНА и та же иконка, ей не обязательно повторяться в каждом
+# блоке, см. переопределение ниже) - и может переопределить ЛЮБОЙ из них своим
+# значением (resolve_targets() в _core.py просто мержит {**shared, **target}).
+#
+# [[tool.pyencase.targets]]
+# homename = "MyProject"
+# src_path = "src"
+# # icon - не задан, наследует общий из [tool.pyencase] выше, если он там есть
+#
+# [tool.pyencase.targets.nuitka]
+# # своя [nuitka]-подтаблица ИМЕННО этой цели - вложенные таблицы массива пишутся
+# # так, СРАЗУ после своего [[tool.pyencase.targets]], до следующего такого же
+# # заголовка (иначе TOML отнесёт её к последнему объявленному элементу массива)
+# windows_console_mode = "attach"
+#
+# [tool.pyencase.targets.installer]
+# vendor_org = "MyCompany"
+# # ...остальные ключи - как у [tool.pyencase.installer] в примере выше
+#
 # [[tool.pyencase.targets]]
 # homename = "MyProjectTool"
 # src_path = "tools"
 # modname = "myproject_tool"
-# icon = "design/resources/icon.ico"
-# Проект по умолчанию (плоские icon/homename/src_path выше в [tool.pyencase]) -
-# ЦЕЛЬ "1". Каждый [[tool.pyencase.targets]] - СЛЕДУЮЩИЙ номер по порядку
-# объявления (первый - "2", и т.д.) - override ТЕМИ ЖЕ 4 ключами
-# (homename/src_path/modname/icon), поверх ОБЩИХ author_bio/version/deploy_dir/
-# nuitka/installer/... (те не переопределяются здесь, но МОГУТ быть, если
-# добавить одноимённые ключи прямо в этот же блок - resolve_targets() в _core.py
-# просто мержит {**base, **override}).
+# nuitka = { nofollow_import_to = ["some_heavy_optional_dep"] }
+# # маленький служебный инструмент из того же репозитория - как правило, БЕЗ
+# # своего [tool.pyencase.targets.installer] вовсе (не полноценное устанавливаемое
+# # приложение) - `installer`/`make` на этой цели тогда сами скажут понятную
+# # ошибку "нет секции installer" (см. install_package), а не упадут молча;
+# # нужен ей обычно только `build`
 #
-# `python -m tools.pyencase build` (без аргумента) - как раньше, только цель
-# "1". `build 2` - только доп. цель. `build все` (или `all`) - обе разом.
-# Работает у make/build/make_nuitka_debug/make_pyinstaller*/installer -
-# см. resolve_targets в _core.py. Раз доп. цель обычно НЕ полноценное
-# устанавливаемое приложение (маленький служебный exe), а [tool.pyencase.
-# installer] Barriator-специфичен (vendor_data_dirs/file_extension и т.п.) -
-# для нового target'а, скорее всего, нужен только `build`, не `installer`/`make`.
+# `python -m tools.pyencase build 1` - только первая цель. `build 2` - только
+# вторая. `build все` (или `all`) - все разом, по порядку объявления. Без
+# номера вовсе - тоже "1" (default в argparse). Работает у make/build/
+# make_nuitka_debug/make_pyinstaller*/installer - см. resolve_targets в _core.py.
