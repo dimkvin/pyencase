@@ -136,6 +136,38 @@ def proj_conf_init():
     return proj_conf
 
 
+def resolve_targets(spec: str) -> list[dict]:
+    """Какие цели сборки собрать - см. [[tool.pyencase.targets]] в
+    example_pyproject.toml. Проект по умолчанию (номер "1") - плоские ключи
+    самого [tool.pyencase] (icon/homename/src_path/modname), КАК И РАНЬШЕ, до
+    появления targets - обратная совместимость для проектов без единого
+    target'а вовсе. Каждый доп. [[tool.pyencase.targets]] - НОМЕРА С 2 ПО
+    ПОРЯДКУ ОБЪЯВЛЕНИЯ, override теми же 4 ключами поверх общих (author_bio/
+    version/deploy_dir/... остаются от проекта в целом, если target их не
+    переопределяет явно).
+
+    spec - "1"/"2"/... (какой ОДИН target) или "все"/"all" (все разом, по
+    порядку: сначала "1", потом доп. targets). Регистр spec не важен.
+    ValueError на нечисловой spec, не являющийся "все"/"all", или на номер вне
+    диапазона 1..N - вызывающий (argparse-обработчик в __main__.py) сам решает,
+    что показать пользователю."""
+
+    base = {key: value for key, value in proj_conf.items() if key != "targets"}
+    extra_targets = proj_conf.get("targets") or []
+
+    all_confs = [base] + [{**base, **override} for override in extra_targets]
+
+    spec_norm = spec.strip().lower()
+    if spec_norm in ("все", "all"):
+        return all_confs
+
+    index = int(spec_norm)
+    if not (1 <= index <= len(all_confs)):
+        raise ValueError(f"нет target'а номер {index} - доступно 1..{len(all_confs)}")
+
+    return [all_confs[index - 1]]
+
+
 class shell:
     "строковые терминальные юниты"
 
@@ -357,8 +389,8 @@ def set_mod_meta():
     )
     do_switch_term(
         f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py",
-        "__last_buld_datatime__",
-        f'__last_buld_datatime__ = "{datetime.now()}"',
+        "__last_buld_datetime__",
+        f'__last_buld_datetime__ = "{datetime.now()}"',
     )
 
     shell.print("Метаданные обновлены", shell.palette.BIYellow, shell.fillers.caption)

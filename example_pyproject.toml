@@ -193,3 +193,26 @@ vendor_org = "MyCompany"
 # _file_association_mime_type). file_type_name - показываемое название типа
 # файла (Windows - в списке "Открыть с помощью"; Linux - в описании MIME-типа),
 # по умолчанию homename
+
+# ---- НЕОБЯЗАТЕЛЬНО: доп. цели сборки (несколько exe из одного репозитория) ----
+
+# [[tool.pyencase.targets]]
+# homename = "MyProjectTool"
+# src_path = "tools"
+# modname = "myproject_tool"
+# icon = "design/resources/icon.ico"
+# Проект по умолчанию (плоские icon/homename/src_path выше в [tool.pyencase]) -
+# ЦЕЛЬ "1". Каждый [[tool.pyencase.targets]] - СЛЕДУЮЩИЙ номер по порядку
+# объявления (первый - "2", и т.д.) - override ТЕМИ ЖЕ 4 ключами
+# (homename/src_path/modname/icon), поверх ОБЩИХ author_bio/version/deploy_dir/
+# nuitka/installer/... (те не переопределяются здесь, но МОГУТ быть, если
+# добавить одноимённые ключи прямо в этот же блок - resolve_targets() в _core.py
+# просто мержит {**base, **override}).
+#
+# `python -m tools.pyencase build` (без аргумента) - как раньше, только цель
+# "1". `build 2` - только доп. цель. `build все` (или `all`) - обе разом.
+# Работает у make/build/make_nuitka_debug/make_pyinstaller*/installer -
+# см. resolve_targets в _core.py. Раз доп. цель обычно НЕ полноценное
+# устанавливаемое приложение (маленький служебный exe), а [tool.pyencase.
+# installer] Barriator-специфичен (vendor_data_dirs/file_extension и т.п.) -
+# для нового target'а, скорее всего, нужен только `build`, не `installer`/`make`.

@@ -25,6 +25,7 @@ from ._core import (
     _uv_sync,
     is_linux,
     proj_conf_init,
+    resolve_targets,
     set_mod_meta,
     shell,
 )
@@ -51,6 +52,24 @@ def _deploy_confirm_parent() -> argparse.ArgumentParser:
     return parent
 
 
+def _target_parent() -> argparse.ArgumentParser:
+    """родительский парсер с необязательным позиционным build_target (см.
+    resolve_targets в _core.py) - переиспользуется через parents=[...] у всех
+    команд, реально собирающих проект (make/build/make_nuitka_debug/
+    make_pyinstaller*/installer) - не нужен upgrade/sync/convert_ui/designer и
+    остальным, не завязанным на конкретный proj_conf. Имя НЕ "target" - тот уже
+    занят командой screenshot (путь к .py скрипту, другой смысл целиком)."""
+
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument(
+        "build_target", nargs="?", default="1",
+        help="что собирать: '1' (по умолчанию - основной проект, [tool.pyencase] "
+        "как раньше), '2'/'3'/... (доп. цель по порядку объявления в "
+        "[[tool.pyencase.targets]]), 'все'/'all' (все разом)",
+    )
+    return parent
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     "argparse не трогает ANSI-коды внутри строк - раскрашенное описание почти бесплатно, без кастомного HelpFormatter"
 
@@ -72,6 +91,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
     deploy_parent = _deploy_confirm_parent()
+    target_parent = _target_parent()
 
     subparsers.add_parser(
         "upgrade",
@@ -84,23 +104,27 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "не установлен - см. pip install pyencase[nogit])",
     )
     subparsers.add_parser(
-        "make", parents=[deploy_parent],
+        "make", parents=[deploy_parent, target_parent],
         help="залпом: build + installer (готовый пакет за 1 команду)",
     )
     subparsers.add_parser(
-        "build", aliases=["make_nuitka"], parents=[deploy_parent],
+        "build", aliases=["make_nuitka"], parents=[deploy_parent, target_parent],
         help="только сборка проекта nuitka'й, без упаковки",
     )
     subparsers.add_parser(
-        "make_nuitka_debug", help="сборка проекта nuitka'й для отладки в 1 файл"
+        "make_nuitka_debug", parents=[target_parent],
+        help="сборка проекта nuitka'й для отладки в 1 файл",
     )
-    subparsers.add_parser("make_pyinstaller", help="сборка проекта pyinstaller'ом")
     subparsers.add_parser(
-        "make_pyinstaller_onefile", help="сборка проекта pyinstaller'ом в 1 файл"
+        "make_pyinstaller", parents=[target_parent], help="сборка проекта pyinstaller'ом"
+    )
+    subparsers.add_parser(
+        "make_pyinstaller_onefile", parents=[target_parent],
+        help="сборка проекта pyinstaller'ом в 1 файл",
     )
     subparsers.add_parser("convert_ui", help="конвертировать qt-шные .ui в .py файлы")
     subparsers.add_parser(
-        "installer", parents=[deploy_parent],
+        "installer", parents=[deploy_parent, target_parent],
         help="собрать системный пакет (.deb/Inno Setup .exe) из готовой Nuitka-сборки, "
         "см. [tool.pyencase.installer] в pyproject.toml",
     )
@@ -183,6 +207,16 @@ def _dispatch(argv: list[str]) -> int:
     force = True if getattr(args, "yes", False) else (False if getattr(args, "no", False) else None)
     "готовый ответ на deploy_package/deploy_dist_dir - см. _deploy_confirm_parent; None - спросить как обычно"
 
+    target_confs: list[dict] | None = None
+    if hasattr(args, "build_target"):
+        # команды без _target_parent (upgrade/sync/convert_ui/screenshot/...)
+        # вообще не знают про build_target - resolve_targets тут не звать
+        try:
+            target_confs = resolve_targets(args.build_target)
+        except ValueError as exc:
+            shell.print(str(exc), shell.palette.BIRed, shell.fillers.warning)
+            return 1
+
     match args.command:
         case "upgrade":
             upgrade()
@@ -199,16 +233,24 @@ def _dispatch(argv: list[str]) -> int:
             # дефолтный залповый путь - "хочу готовый пакет, не буду разбираться,
             # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
             # Раздельные шаги (build/installer) остаются для тех, кому нужно
-            # тормознуть между ними (проверить сборку до упаковки и т.п.)
+            # тормознуть между ними (проверить сборку до упаковки и т.п.). uv sync
+            # ОДИН раз на всю команду (venv общий на проект, не per-target) - цель
+            # (см. resolve_targets/args.build_target) меняет только proj_conf в цикле
             _uv_sync()
-            set_mod_meta()
-            if not pack_from_nuitka():
-                # раньше шли в install_package() и при упавшей компиляции - тот
-                # пытался упаковать частично собранный (или вовсе пустой) .dist,
-                # падал своей отдельной непонятной ошибкой (Inno Setup "No files
-                # found..."), а настоящая причина (сама Nuitka упала) терялась
-                return 1
-            return install_package(force=force)
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                set_mod_meta()
+                if not pack_from_nuitka():
+                    # раньше шли в install_package() и при упавшей компиляции -
+                    # тот пытался упаковать частично собранный (или вовсе
+                    # пустой) .dist, падал своей отдельной непонятной ошибкой
+                    # (Inno Setup "No files found..."), а настоящая причина
+                    # (сама Nuitka упала) терялась
+                    return 1
+                result = install_package(force=force)
+                if result != 0:
+                    return result
+            return 0
 
         case "build" | "make_nuitka":
             # только компиляция - без упаковки в системный пакет (см. "make" выше
@@ -216,32 +258,47 @@ def _dispatch(argv: list[str]) -> int:
             # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
             # (см. deploy_dist_dir), а не готовый .deb/.exe
             _uv_sync()
-            set_mod_meta()
-            if not pack_from_nuitka():
-                return 1
-            deploy_dist_dir(force=force)
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                set_mod_meta()
+                if not pack_from_nuitka():
+                    return 1
+                deploy_dist_dir(force=force)
             return 0
 
         case "make_nuitka_debug":
             _uv_sync()
-            set_mod_meta()
-            return 0 if pack_from_nuitka(True) else 1
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                set_mod_meta()
+                if not pack_from_nuitka(True):
+                    return 1
+            return 0
 
         case "make_pyinstaller":
             _uv_sync()
-            set_mod_meta()
-            pack_from_pyinstaller_dir()
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                set_mod_meta()
+                pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
             _uv_sync()
-            set_mod_meta()
-            pack_from_pyinstaller_onefile()
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                set_mod_meta()
+                pack_from_pyinstaller_onefile()
 
         case "convert_ui":
             convert_ui()
 
         case "installer":
-            return install_package(force=force)
+            for target_conf in target_confs:
+                _core.proj_conf = target_conf
+                result = install_package(force=force)
+                if result != 0:
+                    return result
+            return 0
 
         case "designer":
             run_designer()

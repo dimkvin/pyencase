@@ -55,6 +55,25 @@ git), а часть интерфейса (например иконки из .qr
 работает как надо. У проекта без `[tool.pyencase.convert_ui]` в pyproject.toml
 это не заметно вообще - см. example_pyproject.toml.
 
+### Несколько целей сборки из одного репозитория
+
+Проект по умолчанию (`[tool.pyencase]` - icon/homename/src_path как обычно) -
+цель "1". Доп. цели - `[[tool.pyencase.targets]]` (см. `example_pyproject.toml`) -
+например отдельный маленький инструмент рядом с основным приложением, который
+не должен тянуть его целиком в свою сборку. Команды `make`/`build`/
+`make_nuitka_debug`/`make_pyinstaller*`/`installer` принимают позиционный
+аргумент - что собирать:
+
+```
+python -m tools.pyencase build        # цель "1" (по умолчанию, как раньше)
+python -m tools.pyencase build 2      # только вторая цель
+python -m tools.pyencase build все    # все цели по очереди (или "all")
+```
+
+У проекта без единого `[[tool.pyencase.targets]]` это не заметно вообще -
+поведение без аргумента (или с "1") не отличается от того, что было до
+появления этой возможности.
+
 ### output_dir - куда класть сборку
 
 По умолчанию всё (Nuitka `--output-dir`, `.dist`, `.deb`/Inno Setup инсталлятор)
