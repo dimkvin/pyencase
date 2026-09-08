@@ -22,7 +22,6 @@ from ._compile import pack_from_nuitka, pack_from_pyinstaller_dir, pack_from_pyi
 from ._core import (
     _ensure_uv_available,
     _fix_windows_path,
-    _uv_sync,
     is_linux,
     proj_conf_init,
     resolve_targets,
@@ -234,10 +233,10 @@ def _dispatch(argv: list[str]) -> int:
             # дефолтный залповый путь - "хочу готовый пакет, не буду разбираться,
             # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
             # Раздельные шаги (build/installer) остаются для тех, кому нужно
-            # тормознуть между ними (проверить сборку до упаковки и т.п.). uv sync
-            # ОДИН раз на всю команду (venv общий на проект, не per-target) - цель
-            # (см. resolve_targets/args.build_target) меняет только proj_conf в цикле
-            _uv_sync()
+            # тормознуть между ними (проверить сборку до упаковки и т.п.). sync
+            # (git-сабмодули И uv-зависимости) сюда НЕ входит - это отдельная,
+            # осознанная команда (`pyencase sync`/`upgrade`), не подразумеваемый
+            # побочный шаг перед сборкой - см. её докстринг про опасность
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -258,7 +257,6 @@ def _dispatch(argv: list[str]) -> int:
             # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом.
             # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
             # (см. deploy_dist_dir), а не готовый .deb/.exe
-            _uv_sync()
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -268,7 +266,6 @@ def _dispatch(argv: list[str]) -> int:
             return 0
 
         case "make_nuitka_debug":
-            _uv_sync()
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -277,14 +274,12 @@ def _dispatch(argv: list[str]) -> int:
             return 0
 
         case "make_pyinstaller":
-            _uv_sync()
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
-            _uv_sync()
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
