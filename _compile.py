@@ -2,6 +2,7 @@
 Сборка проекта - Nuitka и PyInstaller (см. pack_from_nuitka/pack_from_pyinstaller_*).
 """
 
+import sys
 from pathlib import Path
 from subprocess import run
 
@@ -30,7 +31,11 @@ def pack_from_pyinstaller_onefile():
     "Что собираем"
 
     command = [
-        "pyinstaller",
+        # sys.executable, не голое "pyinstaller" - см. докстринг
+        # nuitka_interpret_and_compile про подмену голого "python" Windows'ом
+        sys.executable,
+        "-m",
+        "PyInstaller",
         "-y",  # --noconfirm Replace output directory (default: SPECPATH\dist\SPECNAME) without asking for confirmation
         "-F",  # --onefile
         "--windowed",
@@ -73,7 +78,11 @@ def pack_from_pyinstaller_dir():
     "Что собираем"
 
     command = [
-        "pyinstaller",
+        # sys.executable, не голое "pyinstaller" - см. докстринг
+        # nuitka_interpret_and_compile про подмену голого "python" Windows'ом
+        sys.executable,
+        "-m",
+        "PyInstaller",
         "-y",  # --noconfirm Replace output directory (default: SPECPATH\dist\SPECNAME) without asking for confirmation
         "-D",  # --onedir
         "--windowed",
@@ -99,9 +108,26 @@ def pack_from_pyinstaller_dir():
 
 
 def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:
-    "Интерпретация и компиляция Nuitka`ой - True при успехе"
+    """Интерпретация и компиляция Nuitka`ой - True при успехе.
 
-    command = ["python", "-m", "nuitka", *args, str(path_to_py)]
+    НАСТОЯЩАЯ причина живого инцидента 2026-09-09 ("ModuleNotFoundError: No
+    module named 'cryptography'" в собранном Barriator.exe) - голое "python"
+    здесь ПОДМЕНЯЛОСЬ Windows'ом: subprocess.run(["python", ...]) без shell=True
+    зовёт CreateProcess с lpApplicationName=None, а ЕЁ порядок поиска - НЕ то
+    же самое, что PATH-порядок (проверено эмпирически - на этой машине
+    `.venv\\Scripts` стоит В PATH РАНЬШЕ, чем сторонний per-user Python, но
+    голое "python" в subprocess.run всё равно резолвился именно в него, БЕЗ
+    единого нашего пакета в site-packages - оттого Nuitka, запущенная ПОД НИМ,
+    совершенно корректно (со своей колокольни) не находила cryptography и
+    молча её не бандлила - никакой связи с --lto/--deployment/--low-memory,
+    та линия расследования (см. git-историю, несколько коммитов подряд в этот
+    же день) была artifact'ом того, что все РУЧНЫЕ проверки делались явным
+    вызовом ".venv/Scripts/python.exe -m nuitka", которая эту подмену
+    обходила стороной). sys.executable вместо голого "python" - гарантия,
+    что Nuitka всегда запускается ТЕМ ЖЕ интерпретатором, что и сам pyencase,
+    а не тем, что Windows решит подсунуть по имени."""
+
+    command = [sys.executable, "-m", "nuitka", *args, str(path_to_py)]
 
     ok = run(command).returncode == 0
     if ok:
@@ -980,29 +1006,13 @@ def pack_from_nuitka(debug=False) -> bool:
         f"--product-name={str(_core.proj_conf['modname']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
+        # "--lto=no" (было "yes") - НЕ связано с багом cryptography ниже
+        # (та первая гипотеза этого же дня оказалась НЕВЕРНОЙ - см. докстринг
+        # nuitka_interpret_and_compile, настоящая причина в другом месте
+        # вообще). LTO остаётся самостоятельным, отдельным выигрышем по
+        # скорости - однопоточная линковка была доминирующей частью долгой
+        # сборки (десятки минут), без неё та же сборка в разы быстрее
         "--lto=no",
-        # Найдено 2026-09-09: --lto=yes молча роняет "cryptography" (Rust-биндинг
-        # hazmat/bindings/_rust.pyd) из standalone-дистрибутива целиком - ни
-        # предупреждения, ни ошибки сборки, просто ModuleNotFoundError при
-        # старте (vcbc -> shared.fernet_tools -> cryptography). Подтверждено
-        # A/B на реальной точке входа с тем же остальным набором флагов - без
-        # --lto пакет на месте, с ним - пропадает, стабильно. LTO была и
-        # доминирующей причиной долгой сборки (однопоточная линковка, десятки
-        # минут) - без неё та же сборка идёт в разы быстрее (5 против ~23 мин
-        # на 6-ядерной/12-поточной машине), так что это не компромисс "скорость
-        # против корректности" - оба довода в одну сторону
-        "--low-memory",
-        # раньше здесь стоял ручной "--jobs=cpu_count()//2" (по ФИЗИЧЕСКИМ ядрам,
-        # не по multiprocessing.cpu_count() напрямую) - параллельный job
-        # компилятора (cl.exe на Windows) держит в памяти большой translation
-        # unit сам по себе, и job на КАЖДЫЙ логический поток (12 на
-        # 6-ядерной/12-поточной машине) реально забивало
-        # память до "compiler is out of heap space in pass 2". Ручная оценка
-        # помогла для мелких файлов (openpyxl), но не для по-настоящему больших
-        # (module.pyqtgraph.graphicsItems.ViewBox.ViewBox.c) - --low-memory
-        # специально для этого у самой Nuitka: подразумевает --jobs=1 и вообще
-        # экономнее по памяти на каждом шаге ценой более долгой сборки, не
-        # только числом параллельных job'ов
         ## Оптимизация размера
         "--noinclude-default-mode=error",
         "--noinclude-pytest-mode=nofollow",
