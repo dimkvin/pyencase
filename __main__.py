@@ -236,7 +236,17 @@ def _dispatch(argv: list[str]) -> int:
             # тормознуть между ними (проверить сборку до упаковки и т.п.). sync
             # (git-сабмодули И uv-зависимости) сюда НЕ входит - это отдельная,
             # осознанная команда (`pyencase sync`/`upgrade`), не подразумеваемый
-            # побочный шаг перед сборкой - см. её докстринг про опасность
+            # побочный шаг перед сборкой - см. её докстринг про опасность.
+            # convert_ui() - ДРУГОЕ дело: чистая локальная генерация .py из .ui,
+            # без сети и без риска снести тулчейн (в отличие от uv sync) - её
+            # уборка отсюда коммитом 55cd131 была коллатеральным ущербом заодно
+            # с уборкой опасного uv_sync, не отдельным осознанным решением, и на
+            # практике дала ровно ту тихую беду, о которой предупреждал докстринг
+            # _venv.py::upgrade() - собранное приложение молча получало
+            # УСТАРЕВШИЕ ui_*.py (например .ui обновили `mb_connect`, а собранный
+            # Launcher его не видел вовсе). Возвращена ОДИН раз на всю команду
+            # (не в цикле по target_conf) - конвертация общая на проект, не per-target
+            convert_ui()
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -257,6 +267,7 @@ def _dispatch(argv: list[str]) -> int:
             # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом.
             # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
             # (см. deploy_dist_dir), а не готовый .deb/.exe
+            convert_ui()  # см. комментарий у "make" выше про 55cd131
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -266,6 +277,7 @@ def _dispatch(argv: list[str]) -> int:
             return 0
 
         case "make_nuitka_debug":
+            convert_ui()  # см. комментарий у "make" выше про 55cd131
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
@@ -274,12 +286,14 @@ def _dispatch(argv: list[str]) -> int:
             return 0
 
         case "make_pyinstaller":
+            convert_ui()  # см. комментарий у "make" выше про 55cd131
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
+            convert_ui()  # см. комментарий у "make" выше про 55cd131
             for target_conf in target_confs:
                 _core.proj_conf = target_conf
                 set_mod_meta()
