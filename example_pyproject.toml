@@ -181,6 +181,16 @@ vendor_org = "MyCompany"
 # /opt/<vendor_org>/<name> на Linux (регистр как задан здесь, не приводится к
 # нижнему) - необязательно, по умолчанию homename
 
+depends = [
+    # СИСТЕМНЫЕ (apt) пакеты, добавляемые в Depends: собранного .deb - НЕ про сам
+    # бинарник (Nuitka --standalone самодостаточен, тащит python3/Qt/т.п. с собой
+    # в rpath), а про внешние CLI-утилиты, которые приложение зовёт из PATH в
+    # рантайме через subprocess (например "gpiod", "i2c-tools" - если ваше
+    # приложение оборачивает gpioinfo/i2cdetect). Только Linux/.deb - на Windows-
+    # инсталлятор не влияет вообще. Пусто/не задано - Depends остаётся из одного
+    # только базового libc6
+]
+
 # app_id_guid = "19BF03D0-B9B3-4C90-8509-FE4E0AA7B82F"
 # GUID для Inno Setup AppId - НЕОБЯЗАТЕЛЬНО: если не задать, pyencase сам выведет
 # стабильный GUID из homename (см. _stable_app_id_guid) - одинаковый между

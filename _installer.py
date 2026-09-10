@@ -424,18 +424,26 @@ def _write_maintainer_scripts(debian_dir: Path):
 def _control_file(package_name: str, version: str, arch: str) -> str:
     maintainer = (_core.proj_conf.get("author_bio") or "unknown").splitlines()[0] or "unknown"
 
+    depends = ["libc6 (>= 2.31)"]
+    # Nuitka --standalone тащит зависимости (например PySide6/Qt) с собой
+    # (rpath на свои .so рядом с бинарником) - системе не нужны ни python3, ни
+    # системные копии этих библиотек. Минимальный базовый Depends без
+    # dpkg-shlibdeps - можно уточнить точнее позже, если на совсем голой
+    # системе не хватит какой-то низкоуровневой библиотеки
+    depends.extend(_core.proj_conf["installer"].get("depends") or [])
+    # installer.depends - НЕ про сам собранный бинарник (тот самодостаточен
+    # благодаря --standalone выше), а про системные CLI-утилиты, которые
+    # приложение зовёт из PATH в рантайме (например gpioinfo/i2cdetect/lsusb -
+    # так их поставит apt при установке .deb, без ручного docs-списка "поставь
+    # ещё вот это")
+
     return (
         f"Package: {package_name}\n"
         f"Version: {version}\n"
         "Section: utils\n"
         "Priority: optional\n"
         f"Architecture: {arch}\n"
-        "Depends: libc6 (>= 2.31)\n"
-        # Nuitka --standalone тащит зависимости (например PySide6/Qt) с собой
-        # (rpath на свои .so рядом с бинарником) - системе не нужны ни python3, ни
-        # системные копии этих библиотек. Минимальный базовый Depends без
-        # dpkg-shlibdeps - можно уточнить точнее позже, если на совсем голой
-        # системе не хватит какой-то низкоуровневой библиотеки
+        f"Depends: {', '.join(depends)}\n"
         f"Maintainer: {maintainer}\n"
         f"Description: {_core.proj_conf.get('description') or package_name}\n"
     )
