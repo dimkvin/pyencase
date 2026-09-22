@@ -265,7 +265,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     vendor_org = _vendor_org()
     # БЕЗ .lower(): раньше принудительно приводили к нижнему регистру, следуя
     # обычаю Linux-пакетов класть вендорскую папку строчными - но vendor_org это
-    # БРЕНД (см. app.setOrganizationName("Valcom") в barriator/app.py, тот же
+    # БРЕНД (см. app.setOrganizationName("Valcom") в vme100dg_configurator/app.py, тот же
     # регистр везде в репозитории), Debian Policy строчных для /opt не требует
     # (обязателен нижний регистр только у самого имени .deb-пакета - package_name
     # ниже, его не трогаем)
@@ -317,7 +317,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
 def _file_association_mime_type(package_name: str) -> str | None:
     """MIME-тип файлов, которые открывает это приложение - производный от
     [tool.pyencase.installer].file_extension (например ".db" -> "application/
-    x-barriator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
+    x-vme100dg_configurator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
     как и раньше). СВОЙ, не переиспользующий чужой существующий MIME-тип (для
     ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
     glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
