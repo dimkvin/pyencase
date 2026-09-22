@@ -268,8 +268,13 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     # БРЕНД (см. app.setOrganizationName("Valcom") в vme100dg_configurator/app.py, тот же
     # регистр везде в репозитории), Debian Policy строчных для /opt не требует
     # (обязателен нижний регистр только у самого имени .deb-пакета - package_name
-    # ниже, его не трогаем)
-    package_name = str(_core.proj_conf["modname"])
+    # ниже, тот САНИТИЗИРУЕТСЯ отдельно, см. его комментарий)
+    #
+    # Debian Policy: имя пакета - только строчные/цифры/-/+/. (подчёркивание
+    # НЕ входит) - modname это питон-имя пакета (import-путь, может содержать
+    # "_"), для .deb сажаем на дефис отдельно; тем же именем заодно
+    # становятся /opt-папка, симлинк /usr/bin, .desktop, MIME-тип ниже
+    package_name = str(_core.proj_conf["modname"]).lower().replace("_", "-")
     version = str(_core.proj_conf["version"])
     arch = _debian_arch()
     homename = str(_core.proj_conf["homename"])
@@ -317,7 +322,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
 def _file_association_mime_type(package_name: str) -> str | None:
     """MIME-тип файлов, которые открывает это приложение - производный от
     [tool.pyencase.installer].file_extension (например ".db" -> "application/
-    x-vme100dg_configurator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
+    x-vme100dg-configurator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
     как и раньше). СВОЙ, не переиспользующий чужой существующий MIME-тип (для
     ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
     glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
