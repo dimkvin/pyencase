@@ -4,10 +4,11 @@
 
 import sys
 from pathlib import Path
-from subprocess import run
 
 from . import _core
+from ._console import run_tee
 from ._core import _output_dir, is_linux, proj_conf_init, shell
+from ._preflight import diagnose_build_failure
 
 def pack_from_pyinstaller_onefile():
     """Упаковка в exe
@@ -52,10 +53,13 @@ def pack_from_pyinstaller_onefile():
 
     # print(shell.palette.BBlack)
 
-    if run(command).returncode == 0:
+    result = run_tee(command)
+    if result.returncode == 0:
         print(shell.palette.NC)
 
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
+    else:
+        diagnose_build_failure(result.output, "PyInstaller")
 
     # print(shell.palette.NC)
 
@@ -99,10 +103,13 @@ def pack_from_pyinstaller_dir():
 
     # print(shell.palette.BBlack)
 
-    if run(command).returncode == 0:
+    result = run_tee(command)
+    if result.returncode == 0:
         print(shell.palette.NC)
 
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
+    else:
+        diagnose_build_failure(result.output, "PyInstaller")
 
     # print(shell.palette.NC)
 
@@ -129,9 +136,15 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:
 
     command = [sys.executable, "-m", "nuitka", *args, str(path_to_py)]
 
-    ok = run(command).returncode == 0
+    result = run_tee(command)
+    # run_tee, не голый run: вывод Nuitka идёт на экран так же живьём, но хвост его
+    # запоминается - и упавшую сборку разбираем по нему (нет компилятора/patchelf,
+    # кончилось место или память...), а не оставляем человека с "returned 1"
+    ok = result.returncode == 0
     if ok:
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
+    else:
+        diagnose_build_failure(result.output, "Nuitka")
 
     return ok
 

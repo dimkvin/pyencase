@@ -9,8 +9,9 @@ import time
 
 from pathlib import Path
 
-from . import _core
-from ._core import print_doc_and_result, run_bash, shell
+from . import _core, _env
+from ._core import print_doc_and_result, shell
+from ._diag import HealFailed, Problem, report_problem
 
 _SPINNER_SHADES = " .:-=+*#%@"
 "градиент яркости ASCII-заставки - от фона (пробел) до самого яркого символа"
@@ -102,7 +103,16 @@ def sync_submodules():
         # нет сабмодулей у проекта - нечего синхронизировать
 
     if shutil.which("git"):
-        return run_bash(f'git -C "{project_dir}" submodule update --init --recursive')
+        try:
+            return _env.update_submodules(project_dir)
+        except HealFailed as exc:
+            # причина (сеть/сертификат/токен...) уже разобрана в _env - тот же отчёт,
+            # что и у лончера, а не голый код возврата git
+            report_problem(Problem(
+                key="submodules-sync:failed", title="git submodule update не удался",
+                details=exc.details, hints=exc.hints,
+            ))
+            return False
 
     return _sync_submodules_with_dulwich(project_dir)
 

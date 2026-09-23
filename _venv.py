@@ -2,25 +2,44 @@
 Обновление самого pyencase и зависимостей проекта - см. upgrade().
 """
 
+from pathlib import Path
 
-from ._core import _uv_sync, shell
+from . import _core, _env, _uv
+from ._console import shell
+from ._diag import Problem, resolve_problem
 from ._submodules import sync_submodules
 from ._ui import convert_ui
 
-def upgrade():
+
+def upgrade() -> bool:
     """освежить зависимости до НОВЕЙШИХ допустимых версий (uv lock --upgrade) и
-    поставить их (uv sync --all-extras) - и сам pyencase, и хозяйский проект разом,
-    см. _uv_sync/[tool.uv.workspace]. sync (git-сабмодули и uv-зависимости) -
-    ОПАСНАЯ отдельная операция (см. живой инцидент 2026-09-05 в CLAUDE.md - голый
-    `uv sync` без нужных флагов молча снёс dev/build-тулчейн), поэтому вызывается
-    ТОЛЬКО целенаправленно, этой командой - НЕ автоматически "заодно" с make/
-    build/installer перед сборкой (раньше было так, убрано по прямой просьбе)"""
+    поставить их (uv sync --all-extras --all-packages) - и сам pyencase, и хозяйский
+    проект разом, см. _env.sync_venv/[tool.uv.workspace]. Единственная команда,
+    которая ПОДНИМАЕТ версии: обычный запуск (make/build/...) сам синхронизирует
+    окружение только по uv.lock, когда pyproject.toml/uv.lock изменились (см.
+    _bootstrap/_env.env_state), но версии при этом не трогает - сборка остаётся
+    воспроизводимой. Голый `uv sync` руками остаётся опасным (живой инцидент
+    2026-09-05, см. CLAUDE.md - без --all-extras --all-packages он молча сносит
+    dev/build-тулчейн), поэтому и здесь, и в лончере флаги ставит pyencase, а не
+    человек. True - всё обновилось, False - диагноз уже напечатан"""
 
     sync_submodules()
 
-    shell.print("Обоновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
+    shell.print("Обновляем пакеты", shell.palette.Cyan, shell.fillers.caption)
 
-    _uv_sync(upgrade=True)
+    root = Path(str(_core.proj_conf.get("project_dir") or ".")).resolve()
+    package_dir = Path(__file__).resolve().parent
+
+    def heal() -> bool:
+        uv = _uv.find_uv(root) or _uv.install_uv(root)
+        return _env.sync_venv(root, package_dir, uv, upgrade=True)
+
+    if not resolve_problem(Problem(
+        key="upgrade-sync",
+        title="Поднимаю зависимости до новейших версий (uv lock --upgrade + uv sync)",
+        heal=heal,
+    )):
+        return False
 
     convert_ui()
     # ДО сборки, а не отдельным ручным шагом перед ней: забыли позвать convert_ui
@@ -30,5 +49,4 @@ def upgrade():
     # иконки из .qrc) тихо не работает как надо, и понять почему - не с первого раза
 
     shell.print("Обоновили пакеты", shell.palette.Cyan, shell.fillers.caption)
-
-    # ======================== разобрались с окружением ========================
+    return True

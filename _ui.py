@@ -7,8 +7,54 @@ import os
 from pathlib import Path
 from subprocess import run
 
-from . import _core
+from . import _core, _env
+from ._console import EXIT_RESTART, RestartRequested, run_tee
 from ._core import _find_console_script, do_switch_term, proj_conf_init, shell
+from ._diag import Problem, handle_problem, last_lines
+
+
+def _run_qt_tool(name: str, arguments: list[str]):
+    """Запустить консольный инструмент PySide6 (pyside6-uic/rcc) и НЕ молчать, если он
+    не сработал. Раньше результат `run(...)` выбрасывался - упавший или вовсе не
+    найденный инструмент оставлял устаревший/отсутствующий ui_*.py, а pyencase шёл
+    дальше и собирал приложение, которое на старте падало с AttributeError.
+
+    Двух причин две, и лечатся по-разному. Инструмента нет в окружении - окружение
+    неполное (PySide6 не доставился), помечаем его устаревшим и просим перезапуск:
+    uv sync доустановит. Инструмент запустился, но вернул ошибку - виноват входной
+    файл (битый .ui/.qrc), пересинхронизация не поможет - показываем его вывод"""
+
+    executable = _find_console_script(name)
+
+    if executable is None:
+        root = Path(str(_core.proj_conf.get("project_dir") or "."))
+
+        def invalidate() -> bool:
+            _env.invalidate_stamp(root)
+            return True
+
+        problem = Problem(
+            key=f"resync-env:{name}",
+            title=f"{name} не найден в окружении - PySide6 установлен не полностью",
+            hints=["Удали .venv и повтори (rm -rf .venv && make)"],
+            heal=invalidate,
+            heal_note="Пометил окружение устаревшим - при перезапуске uv sync доустановит недостающее",
+        )
+        if handle_problem(problem) == EXIT_RESTART:
+            raise RestartRequested(problem.title)
+        raise SystemExit(1)
+
+    result = run_tee([executable, *arguments])
+    if result.returncode != 0:
+        handle_problem(Problem(
+            key=f"qt-tool:{name}",
+            title=f"{name} завершился с ошибкой (код {result.returncode})",
+            details=last_lines(result.output),
+            hints=["Обычно виноват сам .ui/.qrc файл (битый XML, неверный путь в ресурсах) - "
+                   f"исправь его и повтори: {name} {' '.join(arguments)}"],
+        ))
+        raise SystemExit(1)
+
 
 def pyside6_rcc(
     qrc: Path,
@@ -20,14 +66,7 @@ def pyside6_rcc(
     rc_py - выходной .py файл
     """
 
-    command = [
-        _find_console_script("pyside6-rcc") or "pyside6-rcc",
-        str(qrc.absolute()),
-        "-o",
-        str(rc_py.absolute()),
-    ]
-
-    _ = run(command)
+    _run_qt_tool("pyside6-rcc", [str(qrc.absolute()), "-o", str(rc_py.absolute())])
 
     shell.print(f"Файл ресурсов обновлён в {rc_py} !", shell.palette.BIYellow)
 
@@ -41,14 +80,7 @@ def pyside_uic(ui: Path, ui_py: Path, rc_py: Path = None):
     rc_py: фал ресурсов, на который заменить импорт
     """
 
-    command = [
-        _find_console_script("pyside6-uic") or "pyside6-uic",
-        str(ui.absolute()),
-        "-o",
-        str(ui_py.absolute()),
-    ]
-
-    _ = run(command)
+    _run_qt_tool("pyside6-uic", [str(ui.absolute()), "-o", str(ui_py.absolute())])
 
     if rc_py:
         name_rc_py = rc_py.with_suffix("").name
