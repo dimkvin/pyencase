@@ -6,6 +6,7 @@ Windows) и её доставка в [tool.pyencase].deploy_dir - см. install_
 import html
 import os
 import platform
+import re
 import shutil
 import sys
 
@@ -518,31 +519,113 @@ def _build_windows_installer(dist_dir: Path, output_dir: Path) -> Path:
     return output_dir / f"{homename}_{version}_setup.exe"
 
 
+def _version_key(text: str) -> tuple[int, ...]:
+    "числа из названия ('Inno Setup 7' -> (7,), 'Inno Setup 6.4' -> (6, 4)) - для выбора самой новой версии; без чисел - ниже любой"
+
+    return tuple(int(part) for part in re.findall(r"\d+", text)) or (-1,)
+
+
+def _iscc_from_registry() -> list[Path]:
+    """ISCC.exe из записей об установке Inno Setup в реестре Windows (HKLM и HKCU, 64- и
+    32-битные представления): любая версия, что записала себя как 'Inno Setup <N>_is1'.
+    Установщик пишет InstallLocation - именно оттуда берём папку, а не гадаем по
+    Program Files (Inno Setup можно поставить куда угодно и без прав администратора).
+    Не Windows - пустой список"""
+
+    try:
+        import winreg
+    except ImportError:
+        return []
+
+    found: list[tuple[tuple[int, ...], Path]] = []
+    uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                root = winreg.OpenKey(hive, uninstall, 0, winreg.KEY_READ | view)
+            except OSError:
+                continue
+
+            with root:
+                index = 0
+                while True:
+                    try:
+                        name = winreg.EnumKey(root, index)
+                    except OSError:
+                        break
+                    index += 1
+
+                    if not name.lower().startswith("inno setup"):
+                        continue
+
+                    try:
+                        with winreg.OpenKey(root, name) as entry:
+                            location, _kind = winreg.QueryValueEx(entry, "InstallLocation")
+                    except OSError:
+                        continue
+
+                    candidate = Path(str(location)) / "ISCC.exe"
+                    if candidate.is_file():
+                        found.append((_version_key(name), candidate))
+
+    return [path for _key, path in sorted(found, key=lambda item: item[0], reverse=True)]
+
+
+def _iscc_from_folders() -> list[Path]:
+    """ISCC.exe в типичных папках установки: любая 'Inno Setup <версия>' (не только 6 - так
+    Inno Setup 7 остался невидимым, потому что искалась ровно 'Inno Setup 6'), самая
+    новая версия первой. LocalAppData\\Programs - куда `winget install
+    JRSoftware.InnoSetup` ставит без прав администратора (проверено на боевой машине)"""
+
+    bases = []
+    for env_var, subpath in (
+        ("ProgramFiles(x86)", ""),
+        ("ProgramFiles", ""),
+        ("ProgramW6432", ""),
+        ("LocalAppData", "Programs"),
+    ):
+        base = os.environ.get(env_var)
+        if base:
+            bases.append(Path(base) / subpath)
+
+    found: dict[Path, tuple[int, ...]] = {}
+    for base in bases:
+        if not base.is_dir():
+            continue
+
+        for folder in base.glob("Inno Setup*"):
+            candidate = folder / "ISCC.exe"
+            if candidate.is_file():
+                found.setdefault(candidate, _version_key(folder.name))
+
+    return sorted(found, key=lambda path: found[path], reverse=True)
+
+
 def _find_iscc() -> Path:
-    "ISCC.exe - на PATH или в стандартном месте установки Inno Setup"
+    """ISCC.exe (компилятор Inno Setup). Порядок: явный PYENCASE_ISCC -> PATH -> реестр
+    -> типичные папки; из найденных в реестре/папках берётся самая НОВАЯ версия (у
+    человека могут стоять 6 и 7 рядом). Версия не зашита: раньше искалась только
+    'Inno Setup 6', и установленный Inno Setup 7 pyencase не видел."""
+
+    explicit = os.environ.get("PYENCASE_ISCC")
+    if explicit:
+        if Path(explicit).is_file():
+            return Path(explicit)
+        raise FileNotFoundError(f"PYENCASE_ISCC={explicit} - такого файла нет")
 
     on_path = shutil.which("ISCC") or shutil.which("ISCC.exe")
     if on_path:
         return Path(on_path)
 
-    for env_var, subpath in (
-        ("ProgramFiles(x86)", "Inno Setup 6"),
-        ("ProgramFiles", "Inno Setup 6"),
-        # `winget install JRSoftware.InnoSetup` (без прав администратора) ставит
-        # именно сюда, а не в Program Files - реально проверено на боевой машине
-        ("LocalAppData", "Programs\\Inno Setup 6"),
-    ):
-        base = os.environ.get(env_var)
-        if not base:
-            continue
-
-        candidate = Path(base) / subpath / "ISCC.exe"
-        if candidate.exists():
-            return candidate
+    candidates = _iscc_from_registry() + _iscc_from_folders()
+    if candidates:
+        return max(candidates, key=lambda path: _version_key(path.parent.name))
 
     raise FileNotFoundError(
-        "ISCC.exe (Inno Setup) не найден - установите https://jrsoftware.org/isdl.php "
-        "или добавьте ISCC.exe в PATH"
+        "ISCC.exe (Inno Setup) не найден ни в PATH, ни в реестре, ни в Program Files/"
+        "LocalAppData\\Programs - установите https://jrsoftware.org/isdl.php, добавьте папку с "
+        "ISCC.exe в PATH или укажите путь: set PYENCASE_ISCC=C:\\путь\\ISCC.exe"
     )
 
 

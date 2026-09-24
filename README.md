@@ -54,7 +54,7 @@ python -m tools.pyencase help
 
 Перед долгой сборкой (`make`/`build`/`installer`/`make_pyinstaller*`) отдельно
 проверяется всё, что понадобится дальше - компилятор C, `patchelf`, заголовки Python,
-`dpkg-deb` (Windows: Inno Setup), место на диске, `pyside6-uic/rcc`: обнаружить нехватку
+`dpkg-deb` (Windows: Inno Setup любой версии - ищется в `PYENCASE_ISCC`, PATH, реестре и `Inno Setup*` в Program Files/`LocalAppData\Programs`, берётся самая новая), место на диске, `pyside6-uic/rcc`: обнаружить нехватку
 через полчаса компиляции хуже, чем сразу. Не хватает системного пакета - pyencase
 печатает точную команду (`sudo apt-get install ...`), спрашивает `[y/N]` и ставит; без
 терминала (CI) ничего не ставит, только диагноз.
@@ -86,6 +86,7 @@ python -m tools.pyencase help
 | переменная | что делает |
 | --- | --- |
 | `PYENCASE_UV` | явный путь к uv; нерабочий - ошибка, а не тихая замена другим |
+| `PYENCASE_ISCC` | Windows: явный путь к `ISCC.exe` (Inno Setup), если он стоит в нестандартном месте |
 | `PYENCASE_UV_VERSION` | скачать именно эту версию uv, а не последнюю (CI) |
 | `PYENCASE_NO_BOOTSTRAP=1` | аварийно: выполнить команду как есть, без проверок окружения |
 | `UV_PROJECT_ENVIRONMENT` | другой каталог окружения (как у самого uv) |
