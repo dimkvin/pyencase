@@ -5,6 +5,7 @@ __version__ = "0.1.1"
 __author__ = "@dimkvin <dimkvin@ya.ru>"
 
 ## суповой набор
+import json
 import os
 import platform
 import shutil
@@ -257,9 +258,21 @@ def do_switch_term(
         shell.print(f"Не изменён файл {filename}", shell.palette.IBlue)
 
 
+def display_name() -> str:
+    """Имя, которое видит ПОЛЬЗОВАТЕЛЬ: ярлыки (рабочий стол, Пуск/меню приложений),
+    заголовок мастера установки и "Программы и компоненты", Name= в .desktop. Ключ
+    display_name в [tool.pyencase] (обычно у своей цели - см. [[tool.pyencase.targets]]);
+    не задан - homename, как было до появления ключа. Папка установки, имя exe/пакета и
+    AppId по-прежнему считаются от homename: от них зависит обновление уже
+    установленных версий, а видимое имя - нет"""
+
+    return str(proj_conf.get("display_name") or proj_conf["homename"])
+
+
 @print_doc_and_result
 def set_mod_meta():
-    "замена версии модуля"
+    """замена версии модуля (и видимого имени, если задан display_name - приложение читает его
+    оттуда же, откуда __version__, чтобы имя в заголовках окон и на ярлыке не разъезжалось)"""
 
     proj_conf_init()
 
@@ -273,6 +286,14 @@ def set_mod_meta():
         "__last_buld_datetime__",
         f'__last_buld_datetime__ = "{datetime.now()}"',
     )
+
+    if proj_conf.get("display_name"):
+        do_switch_term(
+            f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py",
+            "__display_name__",
+            f"__display_name__ = {json.dumps(str(proj_conf['display_name']), ensure_ascii=False)}",
+        )
+        # json.dumps - строка с кавычками/обратными слэшами остаётся ВАЛИДНЫМ python-литералом
 
     shell.print("Метаданные обновлены", shell.palette.BIYellow, shell.fillers.caption)
 

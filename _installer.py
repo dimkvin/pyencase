@@ -300,7 +300,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     (bin_dir / package_name).symlink_to(f"/opt/{vendor_org}/{package_name}/{stable_exe_name}")
 
     mime_type = _file_association_mime_type(package_name)
-    _write_desktop_entry(staging, package_name, homename, icon_path, vendor_org, mime_type)
+    _write_desktop_entry(staging, package_name, _core.display_name(), icon_path, vendor_org, mime_type)
 
     needs_mime_hooks = mime_type is not None
     if needs_mime_hooks:
@@ -345,9 +345,12 @@ def _copy_deb_icon(install_dir: Path) -> Path:
 
 
 def _write_desktop_entry(
-    staging: Path, package_name: str, homename: str, icon_path: Path, vendor_org: str,
+    staging: Path, package_name: str, visible_name: str, icon_path: Path, vendor_org: str,
     mime_type: str | None = None,
 ):
+    """пункт меню приложений (.desktop). visible_name - _core.display_name(): то, что видит
+    пользователь в меню; имя файла/Exec остаются от package_name (от них зависят обновление и запуск)"""
+
     apps_dir = staging / "usr" / "share" / "applications"
     apps_dir.mkdir(parents=True)
 
@@ -362,7 +365,7 @@ def _write_desktop_entry(
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        f"Name={homename}\n"
+        f"Name={visible_name}\n"
         f"Comment={_core.proj_conf.get('description') or ''}\n"
         + exec_line
         + f"Icon={icon_installed_path}\n"
@@ -385,7 +388,7 @@ def _write_mime_package_xml(staging: Path, package_name: str, mime_type: str):
     mime_dir.mkdir(parents=True)
 
     file_extension = _core.proj_conf["installer"]["file_extension"]
-    file_type_name = _core.proj_conf["installer"].get("file_type_name") or _core.proj_conf["homename"]
+    file_type_name = _core.proj_conf["installer"].get("file_type_name") or _core.display_name()
 
     content = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -511,8 +514,11 @@ def _build_windows_installer(dist_dir: Path, output_dir: Path) -> Path:
     script_path = output_dir / "installer.iss"
     script_path.write_text(
         _iss_script(dist_dir, output_dir, versioned_exe.name, stable_exe_name),
-        encoding="utf-8",
+        encoding="utf-8-sig",
     )
+    # с BOM: Inno Setup читает скрипт как UTF-8 только по нему, без BOM - в кодовой странице
+    # системы (cp1251 на русской винде), и кириллица (видимое имя, тексты мастера) превращается
+    # в "РљРѕРЅС„РёРіСѓ..." - в имени ярлыка это особенно неприятно
 
     run([str(iscc), str(script_path)], check=True)
 
@@ -629,6 +635,20 @@ def _find_iscc() -> Path:
     )
 
 
+def _iss_text(text: str) -> str:
+    """текст (имя) для строки .iss: `{` - начало константы Inno ({app}, {group}...), буквальную
+    скобку пишут удвоенной (закрывающая `}` в экранировании не нуждается). Имя без скобок
+    проходит как есть"""
+
+    return text.replace("{", "{{")
+
+
+def _iss_quoted(text: str) -> str:
+    "то же для значения ВНУТРИ кавычек (Name: \"...\" в [Icons]/[InstallDelete]): `\"` - удвоенной"
+
+    return _iss_text(text).replace('"', '""')
+
+
 def _iss_script(
     dist_dir: Path, output_dir: Path, versioned_exe_name: str, stable_exe_name: str
 ) -> str:
@@ -637,6 +657,11 @@ def _iss_script(
     version = str(_core.proj_conf["version"])
     vendor_org = _vendor_org()
     app_id_guid = installer_conf.get("app_id_guid") or _stable_app_id_guid(homename)
+
+    display = _iss_text(_core.display_name())
+    "видимое имя (см. _core.display_name) - ярлыки, мастер, 'Программы и компоненты'"
+    renamed = display != _iss_text(homename)
+    "видимое имя отличается от прежнего (homename) - у уже установленных версий ярлыки назывались по-старому"
 
     icon = Path(_core.proj_conf["icon"]).resolve()
     dist_dir = dist_dir.resolve()
@@ -662,14 +687,29 @@ def _iss_script(
         installer_conf, homename, stable_exe_name
     )
 
+    group_lines = f"DefaultGroupName={display}\n" + ("UsePreviousGroup=no\n" if renamed else "")
+    # UsePreviousGroup=no - иначе при обновлении Setup взял бы папку Пуска ПРОШЛОЙ установки
+    # (названную по-старому), и ярлык лёг бы в неё под новым именем; нужна предсказуемая новая
+
+    old_name = _iss_quoted(homename)
+    legacy_shortcuts = (
+        f'Type: files; Name: "{{autodesktop}}\\{old_name}.lnk"\n'
+        f'Type: files; Name: "{{autoprograms}}\\{old_name}\\{old_name}.lnk"\n'
+        f'Type: dirifempty; Name: "{{autoprograms}}\\{old_name}"\n'
+        if renamed
+        else ""
+    )
+    # ярлыки прежних установок звались по homename: без этой чистки после обновления на рабочем
+    # столе стояли бы ДВА значка - старый и новый. Ставится только при смене видимого имени
+
     return (
         "[Setup]\n"
         + app_id_line
-        + f"AppName={homename}\n"
+        + f"AppName={display}\n"
         f"AppVersion={version}\n"
         f"DefaultDirName={{autopf}}\\{vendor_org}\\{homename}\n"
-        f"DefaultGroupName={homename}\n"
-        f"OutputDir={output_dir.resolve()}\n"
+        + group_lines
+        +         f"OutputDir={output_dir.resolve()}\n"
         f"OutputBaseFilename={homename}_{version}_setup\n"
         f"SetupIconFile={icon}\n"
         "Compression=lzma2\n"
@@ -697,7 +737,8 @@ def _iss_script(
         # стереть ВЕСЬ старый каталог установки перед копированием новых файлов -
         # гарантирует, что после обновления не останется ни старых .dll/.pyd
         # предыдущей сборки, ни устаревших vendor-данных
-        "\n"
+        + legacy_shortcuts
+        + "\n"
         "[Tasks]\n"
         'Name: "desktopicon"; Description: "Создать значок на рабочем столе"; '
         'GroupDescription: "Дополнительные значки:"\n'
@@ -710,8 +751,8 @@ def _iss_script(
         + vendor_lines
         + "\n"
         "[Icons]\n"
-        f'Name: "{{group}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"\n'
-        f'Name: "{{autodesktop}}\\{homename}"; Filename: "{{app}}\\{stable_exe_name}"; '
+        f'Name: "{{group}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"\n'
+        f'Name: "{{autodesktop}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"; '
         "Tasks: desktopicon\n"
         + registry_section
     )
@@ -733,7 +774,7 @@ def _file_association_iss(installer_conf: dict, homename: str, stable_exe_name: 
     if not file_extension:
         return "", ""
 
-    file_type_name = installer_conf.get("file_type_name") or homename
+    file_type_name = installer_conf.get("file_type_name") or _core.display_name()
     progid = homename.replace(" ", "") + file_extension.replace(".", "_")
 
     registry_section = (
