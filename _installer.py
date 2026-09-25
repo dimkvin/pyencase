@@ -660,8 +660,6 @@ def _iss_script(
 
     display = _iss_text(_core.display_name())
     "видимое имя (см. _core.display_name) - ярлыки, мастер, 'Программы и компоненты'"
-    renamed = display != _iss_text(homename)
-    "видимое имя отличается от прежнего (homename) - у уже установленных версий ярлыки назывались по-старому"
 
     icon = Path(_core.proj_conf["icon"]).resolve()
     dist_dir = dist_dir.resolve()
@@ -687,29 +685,14 @@ def _iss_script(
         installer_conf, homename, stable_exe_name
     )
 
-    group_lines = f"DefaultGroupName={display}\n" + ("UsePreviousGroup=no\n" if renamed else "")
-    # UsePreviousGroup=no - иначе при обновлении Setup взял бы папку Пуска ПРОШЛОЙ установки
-    # (названную по-старому), и ярлык лёг бы в неё под новым именем; нужна предсказуемая новая
-
-    old_name = _iss_quoted(homename)
-    legacy_shortcuts = (
-        f'Type: files; Name: "{{autodesktop}}\\{old_name}.lnk"\n'
-        f'Type: files; Name: "{{autoprograms}}\\{old_name}\\{old_name}.lnk"\n'
-        f'Type: dirifempty; Name: "{{autoprograms}}\\{old_name}"\n'
-        if renamed
-        else ""
-    )
-    # ярлыки прежних установок звались по homename: без этой чистки после обновления на рабочем
-    # столе стояли бы ДВА значка - старый и новый. Ставится только при смене видимого имени
-
     return (
         "[Setup]\n"
         + app_id_line
         + f"AppName={display}\n"
         f"AppVersion={version}\n"
         f"DefaultDirName={{autopf}}\\{vendor_org}\\{homename}\n"
-        + group_lines
-        +         f"OutputDir={output_dir.resolve()}\n"
+        f"DefaultGroupName={display}\n"
+        f"OutputDir={output_dir.resolve()}\n"
         f"OutputBaseFilename={homename}_{version}_setup\n"
         f"SetupIconFile={icon}\n"
         "Compression=lzma2\n"
@@ -737,8 +720,7 @@ def _iss_script(
         # стереть ВЕСЬ старый каталог установки перед копированием новых файлов -
         # гарантирует, что после обновления не останется ни старых .dll/.pyd
         # предыдущей сборки, ни устаревших vendor-данных
-        + legacy_shortcuts
-        + "\n"
+        "\n"
         "[Tasks]\n"
         'Name: "desktopicon"; Description: "Создать значок на рабочем столе"; '
         'GroupDescription: "Дополнительные значки:"\n'
