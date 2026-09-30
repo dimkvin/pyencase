@@ -21,7 +21,7 @@ from ._codeform import OUTPUT_FILE, pack_code, unpack_code
 from ._compile import pack_from_nuitka, pack_from_pyinstaller_dir, pack_from_pyinstaller_onefile
 from ._console import EXIT_RESTART, RestartRequested
 from ._core import (
-    _fix_windows_path,
+    _add_venv_scripts_to_path,
     proj_conf_init,
     resolve_targets,
     set_mod_meta,
@@ -211,7 +211,7 @@ def run_cli(argv: list[str]) -> int:
 def _dispatch(argv: list[str]) -> int:
     "разбор argv через argparse и диспетчеризация"
 
-    _fix_windows_path()
+    _add_venv_scripts_to_path()
     # ОДИН раз на весь запуск, до разбора конкретной команды - см. её докстринг
 
     parser = _build_arg_parser()

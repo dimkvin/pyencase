@@ -14,7 +14,8 @@ from pathlib import Path
 from subprocess import run
 
 from . import _core
-from ._core import _dist_dir, _output_dir, is_linux, shell
+from ._core import _dist_dir, _output_dir, shell
+from ._platform import current_platform
 
 
 def find_executable(dist_dir: Path, homename: str, extension: str) -> Path:
@@ -71,10 +72,10 @@ def _vendor_org() -> str:
 
 
 def install_package(*, force: bool | None = None):
-    """Собрать системный пакет из уже готовой Nuitka --standalone сборки
-    (output/<имя_пакета>.dist/, см. `python -m tools.pyencase make`): .deb на
-    linux (/opt/<vendor_org>/<пакет> + симлинк в /usr/bin), инсталлятор Inno
-    Setup (.exe) на windows (Program Files\\<vendor_org>\\<Имя>) - требует секцию
+    """Собрать системный пакет из уже готовой сборки Nuitka (output/<имя_пакета>.dist/,
+    на macOS - <имя_пакета>.app; см. `python -m tools.pyencase make`): .deb на linux
+    (/opt/<vendor_org>/<пакет> + симлинк в /usr/bin), инсталлятор Inno Setup (.exe) на
+    windows (Program Files\\<vendor_org>\\<Имя>), образ .dmg на macOS - требует секцию
     [tool.pyencase.installer] в pyproject.toml проекта (см.
     example_pyproject.toml). vendor_data_dirs (например settings/ у Barriator -
     конфигурация.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
@@ -82,14 +83,6 @@ def install_package(*, force: bool | None = None):
     не installer'а.
 
     force - см. deploy_package()/_confirm() - -y/--yes/-n/--no из командной строки"""
-
-    global shutil, uuid
-    import shutil
-    import uuid
-    # ленивые - нужны только этой команде, остальные (make/convert_ui/...) их не
-    # тянут; global делает имена видимыми и хелперам ниже (_build_deb,
-    # _build_windows_installer и т.п.), которые install_package() вызывает дальше -
-    # без этого пришлось бы дублировать те же 2 import в каждом из них
 
     if "installer" not in _core.proj_conf:
         shell.print(
@@ -111,10 +104,7 @@ def install_package(*, force: bool | None = None):
 
     output_dir = _output_dir()
 
-    if is_linux():
-        package_path = _build_deb(dist_dir, output_dir)
-    else:
-        package_path = _build_windows_installer(dist_dir, output_dir)
+    package_path = current_platform().build_installer(dist_dir, output_dir)
 
     shell.print(f"Готово: {package_path}", shell.palette.BIGreen, shell.fillers.caption)
 
@@ -507,6 +497,86 @@ def _run_dpkg_deb(staging: Path, deb_path: Path):
         raise FileNotFoundError(
             "dpkg-deb не найден - .deb можно собрать только на Debian-based дистрибутиве (Ubuntu/Debian/Mint/...)"
         ) from exc
+
+
+FIRST_LAUNCH_NOTE = """{name} - первый запуск
+
+Перетащите «{name}» в папку «Программы».
+
+Программа не подписана сертификатом разработчика Apple, поэтому при первом запуске
+macOS скажет, что не может проверить разработчика. Это нужно сделать один раз:
+
+1. Откройте «Программы» в Finder.
+2. Нажмите на «{name}» правой кнопкой (или с Control) и выберите «Открыть».
+3. В появившемся окне нажмите «Открыть».
+
+Дальше программа запускается обычным двойным щелчком.
+
+Если macOS пишет, что программа «повреждена», выполните в Терминале:
+    xattr -dr com.apple.quarantine "/Applications/{name}.app"
+"""
+"памятка внутри .dmg - см. _build_dmg"
+
+
+def _build_dmg(app_dir: Path, output_dir: Path) -> Path:
+    """Собрать образ .dmg из готового бандла Nuitka (<пакет>.app, см.
+    _platform.MacPlatform): внутри - сам бандл под видимым именем продукта, ярлык на
+    «Программы» (перетащить туда - и установлено) и памятка про первый запуск
+    неподписанной программы.
+
+    Заводские данные (vendor_data_dirs) - внутрь бандла, рядом с исполняемым файлом
+    (Contents/MacOS): приложение ищет их рядом с sys.executable, как и на других ОС.
+    После этого бандл переподписывается ad-hoc: подпись, которую поставила Nuitka, с
+    добавленными файлами уже не сходится, а бандл с несошедшейся подписью Apple
+    Silicon не запустит вовсе. Копия - с символическими ссылками как есть (у
+    Qt-фреймворков внутри бандла они обязательны)."""
+
+    display_name = _core.display_name()
+    version = str(_core.proj_conf["version"])
+    package_name = str(_core.proj_conf["modname"]).lower().replace("_", "-")
+
+    staging = output_dir / "dmg" / f"{package_name}_{version}"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+
+    bundle = staging / f"{display_name}.app"
+    shutil.copytree(app_dir, bundle, symlinks=True)
+    _copy_vendor_data(bundle / "Contents" / "MacOS")
+    _run_tool(["codesign", "--force", "--deep", "--sign", "-", str(bundle)], "переподпись бандла (codesign)")
+
+    (staging / "Applications").symlink_to("/Applications")
+    (staging / "Первый запуск.txt").write_text(FIRST_LAUNCH_NOTE.format(name=display_name), encoding="utf-8")
+
+    dmg_path = output_dir / f"{package_name}_{version}_{platform.machine()}.dmg"
+    if dmg_path.exists():
+        dmg_path.unlink()
+    _run_tool(
+        [
+            "hdiutil",
+            "create",
+            "-volname",
+            f"{display_name} {version}",
+            "-srcfolder",
+            str(staging),
+            "-ov",
+            "-format",
+            "UDZO",
+            str(dmg_path),
+        ],
+        "сборка образа (hdiutil)",
+    )
+
+    return dmg_path
+
+
+def _run_tool(command: list[str], what: str):
+    "запустить системный инструмент упаковки; нет его или упал - понятная ошибка, а не голый код возврата"
+
+    try:
+        run(command, check=True)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"{what}: не найден {command[0]} - xcode-select --install") from exc
 
 
 def _stable_app_id_guid(homename: str) -> str:

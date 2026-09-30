@@ -7,7 +7,6 @@ __author__ = "@dimkvin <dimkvin@ya.ru>"
 ## суповой набор
 import json
 import os
-import platform
 import shutil
 import sys
 from datetime import datetime
@@ -21,11 +20,6 @@ from ._console import shell
 # докстринг _console). Здесь - тот же объект под прежним именем: остальные модули
 # пакета как импортировали `from ._core import shell`, так и импортируют.
 # Настройка кодировки потоков и colorama тоже переехала туда - выполняется при импорте
-
-
-def is_linux() -> bool:
-    "Это линукс?"
-    return platform.system().lower() == "linux"
 
 
 ######################## ======================== инициализация инструментов ======================== ########################
@@ -310,15 +304,12 @@ def run_bash(command: str | list[str], capture: bool = False) -> CompletedProces
         Fasle (default) - вывод в терминал
     """
 
-    if is_linux():
-        cmd_name = "/bin/bash"
-    else:
-        cmd_name = None
+    from ._platform import current_platform
 
     return run(
         rf"{command}",
         shell=True,
-        executable=cmd_name,
+        executable=current_platform().shell_executable,
         capture_output=capture,
         text=capture,
     )
@@ -345,7 +336,9 @@ def _find_console_script(name: str) -> str | None:
     if found is not None:
         return found
 
-    exe_name = name if is_linux() else f"{name}.exe"
+    from ._platform import current_platform
+
+    exe_name = name + current_platform().console_script_suffix
     executable_dir = Path(sys.executable).parent
 
     for candidate in (
@@ -359,7 +352,7 @@ def _find_console_script(name: str) -> str | None:
     return None
 
 
-def _fix_windows_path():
+def _add_venv_scripts_to_path():
     """Один раз, ДО диспетчеризации любой команды (см. _dispatch) - добавить в
     PATH папку консольных скриптов ЭТОГО интерпретатора. main() заходит в venv
     ПЕРЕЗАПУСКОМ себя напрямую по пути к venv-python (см.
@@ -435,6 +428,9 @@ def _output_dir() -> Path:
 
 
 def _dist_dir() -> Path:
-    "Nuitka --standalone сложила сюда сборку (см. pack_from_nuitka) - <output_dir>/<имя_пакета>.dist"
+    """Nuitka сложила сюда сборку (см. pack_from_nuitka) - <output_dir>/<имя_пакета>.dist,
+    на macOS - бандл <имя_пакета>.app (см. _platform)"""
 
-    return _output_dir() / f"{proj_conf['modname']}.dist"
+    from ._platform import current_platform
+
+    return current_platform().dist_dir(_output_dir(), str(proj_conf["modname"]))

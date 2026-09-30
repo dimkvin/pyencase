@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import _core
 from ._console import run_tee
-from ._core import _output_dir, is_linux, proj_conf_init, shell
+from ._core import _output_dir, proj_conf_init, shell
+from ._platform import current_platform
 from ._preflight import diagnose_build_failure
 
 
@@ -40,7 +41,7 @@ def pack_from_pyinstaller_onefile():
         "-F",  # --onefile
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}." + ("bin" if is_linux() else "exe"),
+        f"-n={current_platform().build_executable_name(_core.proj_conf['homename'], _core.proj_conf['version'])}",
         "--clean",
         "--optimize=2",
         f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
@@ -84,7 +85,7 @@ def pack_from_pyinstaller_dir():
         "-D",  # --onedir
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}." + ("bin" if is_linux() else "exe"),
+        f"-n={current_platform().build_executable_name(_core.proj_conf['homename'], _core.proj_conf['version'])}",
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -994,15 +995,13 @@ def pack_from_nuitka(debug=False) -> bool:
         # "nofollow", e.g. PyQt5:error.
     ]"""
 
+    build_platform = current_platform()
     compile_args = [
         "--follow-imports",
         "--python-flag=-O",
         "--assume-yes-for-downloads",
-        f"--output-filename={_core.proj_conf['homename']}_{_core.proj_conf['version']}."
-        + ("bin" if is_linux() else "exe"),
+        f"--output-filename={build_platform.build_executable_name(_core.proj_conf['homename'], _core.proj_conf['version'])}",
         f"--output-dir={_output_dir()}",
-        f"--windows-icon-from-ico={_core.proj_conf['icon']}",
-        f"--linux-icon={_core.proj_conf['icon']}",
         f"--product-name={str(_core.proj_conf['modname']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
@@ -1033,7 +1032,6 @@ def pack_from_nuitka(debug=False) -> bool:
             [
                 "--product-version=000.0.0",
                 "--onefile",
-                "--windows-console-mode=force",
                 "--python-flag=-S",
                 "--python-flag=-u",
                 "--python-flag=-B",
@@ -1047,22 +1045,15 @@ def pack_from_nuitka(debug=False) -> bool:
             ]
         )
     else:
-        console_mode = _core.proj_conf.get("nuitka", {}).get("windows_console_mode") or "disable"
-        """[tool.pyencase.nuitka].windows_console_mode - "disable" (по умолчанию,
-        чистое гуи: консоль не создаётся и не используется) или "attach" для
-        программ, у которых В ТОМ ЖЕ бинарнике живёт консольный режим: тогда
-        запуск из cmd/терминала печатает в РОДИТЕЛЬСКУЮ консоль, а обычный запуск
-        ярлыком по-прежнему не плодит чёрное окно. Без "attach" вывод консольных
-        подкоманд собранного exe уходит в никуда"""
-
         compile_args.extend(
             [
                 f"--product-version={str(_core.proj_conf['version']).rsplit(' ')[0]}",
-                "--standalone",
-                f"--windows-console-mode={console_mode}",
                 "--deployment",
             ]
         )
+
+    compile_args.extend(build_platform.nuitka_options(_core.proj_conf, debug=debug))
+    # иконка, режим сборки (.dist/.app), консоль - см. _platform
 
     return nuitka_interpret_and_compile(
         Path(f"{_core.proj_conf['src_path']}/{_core.proj_conf['modname']}"), *compile_args

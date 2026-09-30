@@ -12,7 +12,6 @@ patchelf или dpkg-deb, значит потерять всё это время
 """
 
 import importlib.util
-import os
 import platform
 import re
 import shutil
@@ -26,6 +25,7 @@ from urllib.parse import urlparse
 from . import _core, _env, _sysdeps, _uv
 from ._console import EXIT_RESTART, RestartRequested, mask_secrets, shell, strip_ansi
 from ._diag import Problem, classify, handle_problem, last_lines, network_hints
+from ._platform import current_platform
 
 GIB = 1024**3
 MIN_FREE_GIB = 1
@@ -57,33 +57,13 @@ def _project_conf(confs: list[dict]) -> dict:
 
 
 def check_compiler() -> Item:
-    if sys.platform == "win32":
-        return Item("компилятор C", True, "Nuitka найдёт MSVC или скачает MinGW сама (--assume-yes-for-downloads)")
-
-    found = _sysdeps.which_any(os.environ.get("CC") or "gcc", "gcc", "cc", "clang")
-    if found:
-        return Item("компилятор C", True, found)
-
-    return Item(
-        "компилятор C",
-        False,
-        "не найден (gcc/cc/clang)",
-        system_package="compiler",
-        hint="macOS: xcode-select --install" if sys.platform == "darwin" else "",
-    )
+    "компилятор C - что и как искать, решает платформа (см. _platform)"
+    return current_platform().check_compiler()
 
 
 def check_patchelf() -> Item:
-    if not sys.platform.startswith("linux"):
-        return Item("patchelf", True, "нужен только на Linux")
-
-    found = shutil.which("patchelf")
-    return Item(
-        "patchelf",
-        bool(found),
-        found or "не найден (Nuitka standalone на Linux без него не соберёт)",
-        system_package="" if found else "patchelf",
-    )
+    "patchelf и подобное - нужно ли и где взять, решает платформа (см. _platform)"
+    return current_platform().check_relinker()
 
 
 def check_python_headers() -> Item:
@@ -97,28 +77,9 @@ def check_python_headers() -> Item:
 
 
 def check_packaging_tool() -> Item:
-    "dpkg-deb (Linux: .deb) или Inno Setup (Windows: .exe) - нужны только на шаге упаковки, но проверяем до компиляции"
-
-    if sys.platform.startswith("linux"):
-        found = shutil.which("dpkg-deb")
-        return Item(
-            "dpkg-deb (сборка .deb)", bool(found), found or "не найден", system_package="" if found else "dpkg-deb"
-        )
-
-    if sys.platform == "win32":
-        from ._installer import _find_iscc
-
-        try:
-            return Item("Inno Setup (ISCC.exe)", True, str(_find_iscc()))
-        except FileNotFoundError as exc:
-            return Item(
-                "Inno Setup (ISCC.exe)",
-                False,
-                str(exc),
-                hint="winget install JRSoftware.InnoSetup - и повтори",
-            )
-
-    return Item("упаковщик", False, "автоматической упаковки для этой ОС нет (только .deb и Inno Setup)")
+    """упаковщик системного пакета (.deb / Inno Setup / .dmg) - нужен только на шаге
+    упаковки, но проверяем до компиляции; что именно - решает платформа (см. _platform)"""
+    return current_platform().check_packaging_tool()
 
 
 def check_module(module: str, purpose: str) -> Item:

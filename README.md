@@ -149,6 +149,31 @@ exe/пакета и `AppId` от него не зависят: по ним об�
 (`__display_name__ = "..."`, строка должна там уже стоять - как `__version__`), чтобы
 приложение показывало в заголовках окон то же самое имя из того же места.
 
+### Платформы: Linux, Windows, macOS
+
+Чем сборка на разных ОС отличается, собрано в одном месте - `_platform.py`, по
+объекту на ОС (`LinuxPlatform`/`WindowsPlatform`/`MacPlatform`): имя исполняемого
+файла, флаги Nuitka, где лежит готовая сборка, какой установщик собирается и что
+проверить на машине. Остальной код спрашивает `current_platform()` и сам
+`sys.platform` не проверяет. Новая ОС - новый класс там же.
+
+| ОС | сборка Nuitka | установщик | нужно на машине |
+| --- | --- | --- | --- |
+| Linux | `output/<пакет>.dist/` | `.deb` (`/opt/<vendor_org>/<пакет>`) | gcc, patchelf, заголовки Python, dpkg-deb |
+| Windows | `output/<пакет>.dist/` | Inno Setup `.exe` | Inno Setup (MSVC/MinGW Nuitka найдёт или скачает сама) |
+| macOS | бандл `output/<пакет>.app` | `.dmg` | Command Line Tools (`xcode-select --install`): clang, codesign, hdiutil |
+
+Nuitka не собирает под чужую ОС: сборка под macOS идёт на самом маке, под его
+архитектуру (Apple Silicon или Intel).
+
+macOS без подписи разработчика Apple: Nuitka подписывает бандл ad-hoc, после
+добавления заводских данных (`vendor_data_dirs` - рядом с исполняемым файлом, в
+`Contents/MacOS`) pyencase переподписывает его так же - иначе Apple Silicon бандл
+не запустит. Gatekeeper при первом запуске просит открыть программу через ПКМ ->
+«Открыть»; памятка об этом лежит внутри `.dmg` (там же ярлык на «Программы»).
+Иконку `.ico` Nuitka переводит в `.icns` сама - через `imageio`, он ставится
+вместе с pyencase только на macOS.
+
 ### output_dir - куда класть сборку
 
 По умолчанию всё (Nuitka `--output-dir`, `.dist`, `.deb`/Inno Setup инсталлятор)
