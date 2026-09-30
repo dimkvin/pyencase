@@ -40,15 +40,13 @@ def pack_from_pyinstaller_onefile():
         "-F",  # --onefile
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}."
-        + ("bin" if is_linux() else "exe"),
+        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}." + ("bin" if is_linux() else "exe"),
         "--clean",
         "--optimize=2",
         f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
         f"--collect-all=./{module}",
         main_path,
     ]
-
 
     result = run_tee(command)
     if result.returncode == 0:
@@ -57,7 +55,6 @@ def pack_from_pyinstaller_onefile():
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
     else:
         diagnose_build_failure(result.output, "PyInstaller")
-
 
 
 def pack_from_pyinstaller_dir():
@@ -87,8 +84,7 @@ def pack_from_pyinstaller_dir():
         "-D",  # --onedir
         "--windowed",
         f"--icon={icon_path}",
-        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}."
-        + ("bin" if is_linux() else "exe"),
+        f"-n={_core.proj_conf['homename']}_{_core.proj_conf['version']}." + ("bin" if is_linux() else "exe"),
         "--clean",
         "--optimize=2",
         f"--add-data={add_data}",
@@ -97,7 +93,6 @@ def pack_from_pyinstaller_dir():
         main_path,
     ]
 
-
     result = run_tee(command)
     if result.returncode == 0:
         print(shell.palette.NC)
@@ -105,7 +100,6 @@ def pack_from_pyinstaller_dir():
         shell.print("Собралось", shell.palette.BIYellow, shell.fillers.caption)
     else:
         diagnose_build_failure(result.output, "PyInstaller")
-
 
 
 def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:

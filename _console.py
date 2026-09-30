@@ -260,8 +260,12 @@ def _finish_tee(process, buffer: bytearray) -> TeeResult:
 
 def _run_tee_pipe(command, cwd, env) -> TeeResult:
     process = subprocess.Popen(
-        command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        command,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
     buffer = bytearray()
 
@@ -293,8 +297,13 @@ def _run_tee_pty(command, cwd, env) -> TeeResult:
 
     try:
         process = subprocess.Popen(
-            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-            stdout=slave, stderr=slave, close_fds=True,
+            command,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=slave,
+            stderr=slave,
+            close_fds=True,
         )
     finally:
         os.close(slave)

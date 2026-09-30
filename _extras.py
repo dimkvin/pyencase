@@ -42,9 +42,7 @@ def gen_url_vsix():
     # macOS Apple Silicon   darwin-arm64
     # macOS Intel           darwin-x64
 
-    unique_identifier = input(
-        "Введите уникальный индефикатор расширения Н.: ms-python.vscode-pylance\n"
-    )
+    unique_identifier = input("Введите уникальный индефикатор расширения Н.: ms-python.vscode-pylance\n")
     version = "2025.8.2"
     target_platform = None  #'universal'
 

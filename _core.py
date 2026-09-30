@@ -193,11 +193,7 @@ def print_doc_and_result(func):
                 )
 
             case CompletedProcess() if result.stdout is not None:
-                command = (
-                    result.args
-                    if type(result.args) is str
-                    else str.join("", [str(i) for i in result.args])
-                )
+                command = result.args if type(result.args) is str else str.join("", [str(i) for i in result.args])
                 ret_code_color = (
                     shell.palette.BIGreen
                     if result.returncode < 1
@@ -232,9 +228,7 @@ LEGACY_BUILD_STAMP_NAME = "__last_buld_datetime__"
 "прежнее имя той же метки, с опечаткой - см. set_mod_meta"
 
 
-def do_switch_term(
-    filename: str, search_term: str, switch_term: str, max_area: int = 50
-):
+def do_switch_term(filename: str, search_term: str, switch_term: str, max_area: int = 50):
     """Замена (всей) строки в файле
     меняет строку с search_term на switch_term"""
 

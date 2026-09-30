@@ -65,7 +65,10 @@ def check_compiler() -> Item:
         return Item("компилятор C", True, found)
 
     return Item(
-        "компилятор C", False, "не найден (gcc/cc/clang)", system_package="compiler",
+        "компилятор C",
+        False,
+        "не найден (gcc/cc/clang)",
+        system_package="compiler",
         hint="macOS: xcode-select --install" if sys.platform == "darwin" else "",
     )
 
@@ -75,7 +78,12 @@ def check_patchelf() -> Item:
         return Item("patchelf", True, "нужен только на Linux")
 
     found = shutil.which("patchelf")
-    return Item("patchelf", bool(found), found or "не найден (Nuitka standalone на Linux без него не соберёт)", system_package="" if found else "patchelf")
+    return Item(
+        "patchelf",
+        bool(found),
+        found or "не найден (Nuitka standalone на Linux без него не соберёт)",
+        system_package="" if found else "patchelf",
+    )
 
 
 def check_python_headers() -> Item:
@@ -93,7 +101,9 @@ def check_packaging_tool() -> Item:
 
     if sys.platform.startswith("linux"):
         found = shutil.which("dpkg-deb")
-        return Item("dpkg-deb (сборка .deb)", bool(found), found or "не найден", system_package="" if found else "dpkg-deb")
+        return Item(
+            "dpkg-deb (сборка .deb)", bool(found), found or "не найден", system_package="" if found else "dpkg-deb"
+        )
 
     if sys.platform == "win32":
         from ._installer import _find_iscc
@@ -102,7 +112,9 @@ def check_packaging_tool() -> Item:
             return Item("Inno Setup (ISCC.exe)", True, str(_find_iscc()))
         except FileNotFoundError as exc:
             return Item(
-                "Inno Setup (ISCC.exe)", False, str(exc),
+                "Inno Setup (ISCC.exe)",
+                False,
+                str(exc),
                 hint="winget install JRSoftware.InnoSetup - и повтори",
             )
 
@@ -127,7 +139,11 @@ def check_ui_tools(conf: dict, *, designer: bool = False) -> list[Item]:
     items = []
     for tool in ("pyside6-uic", "pyside6-rcc", *(["pyside6-designer"] if designer else [])):
         found = _core._find_console_script(tool)
-        items.append(Item(tool, bool(found), found or "не найден в окружении (PySide6 установлен не полностью)", resync=not found))
+        items.append(
+            Item(
+                tool, bool(found), found or "не найден в окружении (PySide6 установлен не полностью)", resync=not found
+            )
+        )
 
     return items
 
@@ -144,7 +160,9 @@ def check_disk(path: Path) -> Item:
     if free < MIN_FREE_GIB * GIB:
         return Item("место на диске", False, detail + f" - нужно хотя бы {MIN_FREE_GIB} ГБ (лучше {COMFORT_FREE_GIB}+)")
     if free < COMFORT_FREE_GIB * GIB:
-        return Item("место на диске", True, detail + f" - впритык, Nuitka с LTO любит {COMFORT_FREE_GIB}+ ГБ", warn=True)
+        return Item(
+            "место на диске", True, detail + f" - впритык, Nuitka с LTO любит {COMFORT_FREE_GIB}+ ГБ", warn=True
+        )
 
     return Item("место на диске", True, detail)
 
@@ -159,7 +177,12 @@ def items_for(command: str, confs: list[dict]) -> list[Item]:
     packs = command in ("make", "installer") and any("installer" in target for target in confs)
 
     if compiles:
-        items += [check_compiler(), check_patchelf(), check_python_headers(), check_module("nuitka", "компилятор Python -> C")]
+        items += [
+            check_compiler(),
+            check_patchelf(),
+            check_python_headers(),
+            check_module("nuitka", "компилятор Python -> C"),
+        ]
     if command.startswith("make_pyinstaller"):
         items.append(check_module("PyInstaller", "сборка PyInstaller"))
     if packs:
@@ -188,14 +211,16 @@ def _problems_from(items: list[Item]) -> list[Problem]:
         packages = _sysdeps.packages_for(names, manager)
         command = " ".join(_sysdeps.install_command(manager, packages)) if manager and packages else ""
 
-        problems.append(Problem(
-            key="sysdeps:" + ",".join(sorted(names)),
-            title="Для сборки не хватает системных пакетов: " + ", ".join(item.name for item in system),
-            details="\n".join(f"{item.name}: {item.detail}" for item in system),
-            hints=[f"Выполни: {command}" if command else "Поставь недостающее средствами дистрибутива"]
-            + [item.hint for item in system if item.hint],
-            heal=lambda: _sysdeps.offer_install(names, why="Без них сборка упадёт посреди компиляции"),
-        ))
+        problems.append(
+            Problem(
+                key="sysdeps:" + ",".join(sorted(names)),
+                title="Для сборки не хватает системных пакетов: " + ", ".join(item.name for item in system),
+                details="\n".join(f"{item.name}: {item.detail}" for item in system),
+                hints=[f"Выполни: {command}" if command else "Поставь недостающее средствами дистрибутива"]
+                + [item.hint for item in system if item.hint],
+                heal=lambda: _sysdeps.offer_install(names, why="Без них сборка упадёт посреди компиляции"),
+            )
+        )
 
     resync = [item for item in failed if item.resync]
     if resync:
@@ -205,18 +230,26 @@ def _problems_from(items: list[Item]) -> list[Problem]:
             _env.invalidate_stamp(root)
             return True
 
-        problems.append(Problem(
-            key="resync-env",
-            title="Окружение проекта неполное: " + ", ".join(item.name for item in resync),
-            details="\n".join(f"{item.name}: {item.detail}" for item in resync),
-            hints=["Удали .venv и повтори (rm -rf .venv && make) - если повторяется, сообщи разработчику pyencase"],
-            heal=invalidate,
-            heal_note="Пометил окружение устаревшим - при перезапуске uv sync доустановит недостающее",
-        ))
+        problems.append(
+            Problem(
+                key="resync-env",
+                title="Окружение проекта неполное: " + ", ".join(item.name for item in resync),
+                details="\n".join(f"{item.name}: {item.detail}" for item in resync),
+                hints=["Удали .venv и повтори (rm -rf .venv && make) - если повторяется, сообщи разработчику pyencase"],
+                heal=invalidate,
+                heal_note="Пометил окружение устаревшим - при перезапуске uv sync доустановит недостающее",
+            )
+        )
 
     others = [item for item in failed if not item.system_package and not item.resync]
     for item in others:
-        problems.append(Problem(key=f"preflight:{item.name}", title=f"{item.name}: {item.detail}", hints=[item.hint] if item.hint else []))
+        problems.append(
+            Problem(
+                key=f"preflight:{item.name}",
+                title=f"{item.name}: {item.detail}",
+                hints=[item.hint] if item.hint else [],
+            )
+        )
 
     return problems
 
@@ -246,9 +279,12 @@ def preflight(command: str, confs: list[dict]) -> int | None:
 ######################## ======================== разбор упавшей сборки ======================== ########################
 
 _BUILD_SIGNS = (
-    ("compiler", r"cannot locate suitable C compiler|No C compiler found|scons: \*\*\*.*No such file.*'(?:gcc|cc)'|"
-                 r"(?:gcc|g\+\+|cc1?|c\+\+|clang)\S*: (?:command )?not found|error trying to exec 'cc1|"
-                 r"scons: \*\*\* \[[^\]]*\] Error 127"),
+    (
+        "compiler",
+        r"cannot locate suitable C compiler|No C compiler found|scons: \*\*\*.*No such file.*'(?:gcc|cc)'|"
+        r"(?:gcc|g\+\+|cc1?|c\+\+|clang)\S*: (?:command )?not found|error trying to exec 'cc1|"
+        r"scons: \*\*\* \[[^\]]*\] Error 127",
+    ),
     # Error 127 - оболочка не нашла запускаемую команду: на этапе компиляции Nuitka это всегда
     # компилятор/линкер (сломанная установка gcc, битый симлинк, PATH подменён)
     ("patchelf", r"patchelf.{0,80}(?:not found|required|install)|(?:not found|required).{0,80}patchelf"),
@@ -271,7 +307,9 @@ def diagnose_build_failure(output: str, what: str = "Nuitka") -> bool:
 
     if missing:
         manager = _sysdeps.package_manager()
-        command = " ".join(_sysdeps.install_command(manager, _sysdeps.packages_for(missing, manager))) if manager else ""
+        command = (
+            " ".join(_sysdeps.install_command(manager, _sysdeps.packages_for(missing, manager))) if manager else ""
+        )
         problem = Problem(
             key="sysdeps-after-build:" + ",".join(missing),
             title=f"{what} не смогла собрать: не хватает системных пакетов ({', '.join(missing)})",
@@ -305,9 +343,16 @@ def diagnose_build_failure(output: str, what: str = "Nuitka") -> bool:
         if "permission" in tags:
             hints += network_hints(["permission"])
         if not hints:
-            hints.append(f"Причина не опознана автоматически - смотри последние строки {what} выше и полный лог output/pyencase.log")
+            hints.append(
+                f"Причина не опознана автоматически - смотри последние строки {what} выше и полный лог output/pyencase.log"
+            )
 
-        problem = Problem(key="build-failed:unknown", title=f"{what} завершилась с ошибкой", details=last_lines(output, 20), hints=hints)
+        problem = Problem(
+            key="build-failed:unknown",
+            title=f"{what} завершилась с ошибкой",
+            details=last_lines(output, 20),
+            hints=hints,
+        )
 
     code = handle_problem(problem)
     if code == EXIT_RESTART:
@@ -353,7 +398,11 @@ def run_doctor(confs: list[dict]) -> int:
 
     def line(ok: bool, name: str, detail: str = "", warn: bool = False):
         nonlocal problems
-        mark, color = ("✓", shell.palette.BIGreen) if ok and not warn else (("!", shell.palette.BIYellow) if ok else ("✗", shell.palette.BIRed))
+        mark, color = (
+            ("✓", shell.palette.BIGreen)
+            if ok and not warn
+            else (("!", shell.palette.BIYellow) if ok else ("✗", shell.palette.BIRed))
+        )
         if not ok:
             problems += 1
         shell.print(f"{mark} {name}: {detail}" if detail else f"{mark} {name}", color)
@@ -365,13 +414,21 @@ def run_doctor(confs: list[dict]) -> int:
     line(True, "корень проекта", str(root))
 
     uv = _uv.find_uv(root)
-    line(bool(uv), "uv", f"{uv} ({_uv.uv_version(uv)})" if uv else f"не найден (pyencase скачает сам в {_uv.cache_root()})")
+    line(
+        bool(uv),
+        "uv",
+        f"{uv} ({_uv.uv_version(uv)})" if uv else f"не найден (pyencase скачает сам в {_uv.cache_root()})",
+    )
 
     state = _env.env_state(root, package_dir)
     line(not state, "окружение (.venv)", f"{_env.venv_dir(root)} - актуально" if not state else state)
 
     missing_modules = _env.uninitialized_submodules(root)
-    line(not missing_modules, "git-сабмодули", "все на месте" if not missing_modules else "не скачаны: " + ", ".join(missing_modules))
+    line(
+        not missing_modules,
+        "git-сабмодули",
+        "все на месте" if not missing_modules else "не скачаны: " + ", ".join(missing_modules),
+    )
 
     for item in items_for("make", confs):
         line(item.ok, item.name, item.detail, warn=item.warn)
@@ -379,7 +436,9 @@ def run_doctor(confs: list[dict]) -> int:
             manager = _sysdeps.package_manager()
             packages = _sysdeps.packages_for([item.system_package], manager)
             if manager and packages:
-                shell.print(f"    поставить: {' '.join(_sysdeps.install_command(manager, packages))}", shell.palette.IYellow)
+                shell.print(
+                    f"    поставить: {' '.join(_sysdeps.install_command(manager, packages))}", shell.palette.IYellow
+                )
 
     shell.print("Сеть", shell.palette.BIWhite, shell.fillers.caption)
     for host, port in _network_targets(root):
@@ -390,7 +449,8 @@ def run_doctor(confs: list[dict]) -> int:
 
     shell.print(
         "Всё готово к сборке" if not problems else f"Проблем: {problems} - см. отметки ✗ выше",
-        shell.palette.BIGreen if not problems else shell.palette.BIRed, shell.fillers.caption,
+        shell.palette.BIGreen if not problems else shell.palette.BIRed,
+        shell.fillers.caption,
     )
 
     return 0 if not problems else 1

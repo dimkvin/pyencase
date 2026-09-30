@@ -34,11 +34,13 @@ def upgrade() -> bool:
         uv = _uv.find_uv(root) or _uv.install_uv(root)
         return _env.sync_venv(root, package_dir, uv, upgrade=True)
 
-    if not resolve_problem(Problem(
-        key="upgrade-sync",
-        title="Поднимаю зависимости до новейших версий (uv lock --upgrade + uv sync)",
-        heal=heal,
-    )):
+    if not resolve_problem(
+        Problem(
+            key="upgrade-sync",
+            title="Поднимаю зависимости до новейших версий (uv lock --upgrade + uv sync)",
+            heal=heal,
+        )
+    ):
         return False
 
     convert_ui()

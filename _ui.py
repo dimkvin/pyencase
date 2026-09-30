@@ -45,13 +45,17 @@ def _run_qt_tool(name: str, arguments: list[str]):
 
     result = run_tee([executable, *arguments])
     if result.returncode != 0:
-        handle_problem(Problem(
-            key=f"qt-tool:{name}",
-            title=f"{name} завершился с ошибкой (код {result.returncode})",
-            details=last_lines(result.output),
-            hints=["Обычно виноват сам .ui/.qrc файл (битый XML, неверный путь в ресурсах) - "
-                   f"исправь его и повтори: {name} {' '.join(arguments)}"],
-        ))
+        handle_problem(
+            Problem(
+                key=f"qt-tool:{name}",
+                title=f"{name} завершился с ошибкой (код {result.returncode})",
+                details=last_lines(result.output),
+                hints=[
+                    "Обычно виноват сам .ui/.qrc файл (битый XML, неверный путь в ресурсах) - "
+                    f"исправь его и повтори: {name} {' '.join(arguments)}"
+                ],
+            )
+        )
         raise SystemExit(1)
 
 
@@ -185,4 +189,3 @@ def run_designer():
         shell.fillers.caption,
     )
     run([_find_console_script("pyside6-designer") or "pyside6-designer"])
-

@@ -172,8 +172,7 @@ def collect_files(root_path: Path, gitignore_patterns: list):
         dirnames[:] = [
             d
             for d in dirnames
-            if d not in ALWAYS_EXCLUDE_DIRS
-            and not is_ignored_by_gitignore(rel_dir / d, gitignore_patterns)
+            if d not in ALWAYS_EXCLUDE_DIRS and not is_ignored_by_gitignore(rel_dir / d, gitignore_patterns)
         ]
 
         for filename in filenames:

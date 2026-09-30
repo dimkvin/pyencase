@@ -78,12 +78,18 @@ def _manager_binary(manager: str) -> str:
 
 PACKAGES: Dict[str, Dict[str, List[str]]] = {
     "compiler": {
-        "apt": ["build-essential"], "dnf": ["gcc", "gcc-c++", "make"], "pacman": ["base-devel"],
-        "zypper": ["gcc", "gcc-c++", "make"], "apk": ["build-base"],
+        "apt": ["build-essential"],
+        "dnf": ["gcc", "gcc-c++", "make"],
+        "pacman": ["base-devel"],
+        "zypper": ["gcc", "gcc-c++", "make"],
+        "apk": ["build-base"],
     },
     "patchelf": {m: ["patchelf"] for m in ("apt", "dnf", "pacman", "zypper", "apk")},
     "python-headers": {
-        "apt": ["python3-dev"], "dnf": ["python3-devel"], "pacman": [], "zypper": ["python3-devel"],
+        "apt": ["python3-dev"],
+        "dnf": ["python3-devel"],
+        "pacman": [],
+        "zypper": ["python3-devel"],
         "apk": ["python3-dev"],
     },
     "dpkg-deb": {m: ["dpkg"] for m in ("apt", "dnf", "pacman", "zypper", "apk")},
@@ -164,8 +170,10 @@ def offer_install(missing: List[str], *, why: str = "") -> bool:
         raise HealFailed(
             f"Не хватает: {names} - а поставить автоматически нечем (не определился менеджер пакетов "
             "дистрибутива, или для него нет известного имени пакета)",
-            [f"Поставь вручную то, чего не хватает: {names} (в Debian/Ubuntu: build-essential, patchelf, "
-             "python3-dev, dpkg, git - соответственно)"],
+            [
+                f"Поставь вручную то, чего не хватает: {names} (в Debian/Ubuntu: build-essential, patchelf, "
+                "python3-dev, dpkg, git - соответственно)"
+            ],
         )
 
     command = install_command(manager, packages)
@@ -232,8 +240,13 @@ def run_quiet(command: List[str], timeout: float = 20) -> Optional[subprocess.Co
 
     try:
         return subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=timeout, universal_newlines=True, errors="replace",
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            universal_newlines=True,
+            errors="replace",
         )
     except (OSError, subprocess.SubprocessError):
         return None

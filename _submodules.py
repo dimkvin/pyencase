@@ -107,10 +107,14 @@ def sync_submodules():
         except HealFailed as exc:
             # причина (сеть/сертификат/токен...) уже разобрана в _env - тот же отчёт,
             # что и у лончера, а не голый код возврата git
-            report_problem(Problem(
-                key="submodules-sync:failed", title="git submodule update не удался",
-                details=exc.details, hints=exc.hints,
-            ))
+            report_problem(
+                Problem(
+                    key="submodules-sync:failed",
+                    title="git submodule update не удался",
+                    details=exc.details,
+                    hints=exc.hints,
+                )
+            )
             return False
 
     return _sync_submodules_with_dulwich(project_dir)

@@ -226,10 +226,16 @@ def python_runs(python: Path) -> bool:
     "запускается ли этот интерпретатор вообще (не оборванный симлинк на удалённый python)"
 
     try:
-        return subprocess.run(
-            [str(python), "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=30,
-        ).returncode == 0
+        return (
+            subprocess.run(
+                [str(python), "-c", "pass"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -327,8 +333,14 @@ def _remove_venv(root: Path, venv: Path):
 
 
 def sync_venv(
-    root: Path, package_dir: Path, uv: str, *,
-    upgrade: bool = False, native_tls: bool = False, offline: bool = False, reset: bool = False,
+    root: Path,
+    package_dir: Path,
+    uv: str,
+    *,
+    upgrade: bool = False,
+    native_tls: bool = False,
+    offline: bool = False,
+    reset: bool = False,
 ) -> bool:
     """Создать/освежить .venv: `uv sync --all-extras --all-packages` - версии строго
     по uv.lock (новая зависимость в pyproject.toml дополнит lock, существующие НЕ
@@ -378,7 +390,8 @@ def sync_venv(
     if lock_before != _read_bytes(root / "uv.lock"):
         shell.print(
             "uv.lock изменился (новые зависимости из pyproject.toml или первая генерация) - не забудь закоммитить его",
-            shell.palette.BIYellow, shell.fillers.caption,
+            shell.palette.BIYellow,
+            shell.fillers.caption,
         )
 
     return True
@@ -423,7 +436,9 @@ def _sync_failure(output: str, root: Path, package_dir: Path, uv: str, options: 
             hints=["Поставь build-essential и python3-dev (или их аналоги) и повтори"],
             heal=lambda: _sysdeps.offer_install(["compiler", "python-headers"]),
         )
-        hints.append("Для сборки пакета из исходников нужны компилятор и заголовки Python (build-essential, python3-dev)")
+        hints.append(
+            "Для сборки пакета из исходников нужны компилятор и заголовки Python (build-essential, python3-dev)"
+        )
     elif "broken_venv" in tags and not options["reset"] and venv.is_dir():
         follow_up = Problem(
             key="venv-reset",

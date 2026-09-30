@@ -347,9 +347,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
 
     debian_dir = staging / "DEBIAN"
     debian_dir.mkdir()
-    (debian_dir / "control").write_text(
-        _control_file(package_name, version, arch), encoding="utf-8"
-    )
+    (debian_dir / "control").write_text(_control_file(package_name, version, arch), encoding="utf-8")
     if needs_mime_hooks:
         _write_maintainer_scripts(debian_dir)
 
@@ -384,7 +382,11 @@ def _copy_deb_icon(install_dir: Path) -> Path:
 
 
 def _write_desktop_entry(
-    staging: Path, package_name: str, visible_name: str, icon_path: Path, vendor_org: str,
+    staging: Path,
+    package_name: str,
+    visible_name: str,
+    icon_path: Path,
+    vendor_org: str,
     mime_type: str | None = None,
 ):
     """пункт меню приложений (.desktop). visible_name - _core.display_name(): то, что видит
@@ -405,12 +407,9 @@ def _write_desktop_entry(
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={visible_name}\n"
-        f"Comment={_core.proj_conf.get('description') or ''}\n"
-        + exec_line
-        + f"Icon={icon_installed_path}\n"
+        f"Comment={_core.proj_conf.get('description') or ''}\n" + exec_line + f"Icon={icon_installed_path}\n"
         "Terminal=false\n"
-        "Categories=Utility;\n"
-        + mime_line
+        "Categories=Utility;\n" + mime_line
     )
     (apps_dir / f"{package_name}.desktop").write_text(content, encoding="utf-8")
 
@@ -505,8 +504,7 @@ def _run_dpkg_deb(staging: Path, deb_path: Path):
         )
     except FileNotFoundError as exc:
         raise FileNotFoundError(
-            "dpkg-deb не найден - .deb можно собрать только на Debian-based "
-            "дистрибутиве (Ubuntu/Debian/Mint/...)"
+            "dpkg-deb не найден - .deb можно собрать только на Debian-based дистрибутиве (Ubuntu/Debian/Mint/...)"
         ) from exc
 
 
@@ -683,14 +681,12 @@ def _iss_text(text: str) -> str:
 
 
 def _iss_quoted(text: str) -> str:
-    "то же для значения ВНУТРИ кавычек (Name: \"...\" в [Icons]/[InstallDelete]): `\"` - удвоенной"
+    'то же для значения ВНУТРИ кавычек (Name: "..." в [Icons]/[InstallDelete]): `"` - удвоенной'
 
     return _iss_text(text).replace('"', '""')
 
 
-def _iss_script(
-    dist_dir: Path, output_dir: Path, versioned_exe_name: str, stable_exe_name: str
-) -> str:
+def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stable_exe_name: str) -> str:
     installer_conf = _core.proj_conf["installer"]
     homename = str(_core.proj_conf["homename"])
     version = str(_core.proj_conf["version"])
@@ -720,14 +716,10 @@ def _iss_script(
     # под своим же именем рядом с бинарником - симметрично _copy_vendor_data() на
     # стороне .deb выше
 
-    changes_associations_line, registry_section = _file_association_iss(
-        installer_conf, homename, stable_exe_name
-    )
+    changes_associations_line, registry_section = _file_association_iss(installer_conf, homename, stable_exe_name)
 
     return (
-        "[Setup]\n"
-        + app_id_line
-        + f"AppName={display}\n"
+        "[Setup]\n" + app_id_line + f"AppName={display}\n"
         f"AppVersion={version}\n"
         f"DefaultDirName={{autopf}}\\{vendor_org}\\{homename}\n"
         f"DefaultGroupName={display}\n"
@@ -745,8 +737,7 @@ def _iss_script(
         # Setup сам закроет его перед заменой файлов (не молча падает на "файл
         # занят") - но не перезапускает автоматически, пользователь откроет
         # новую версию сам
-        + changes_associations_line
-        + "\n"
+         + changes_associations_line + "\n"
         "[Languages]\n"
         'Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"\n'
         # захардкожено под текущего единственного потребителя (Barriator,
@@ -768,14 +759,11 @@ def _iss_script(
         f'Source: "{dist_dir}\\{versioned_exe_name}"; DestDir: "{{app}}"; '
         f'DestName: "{stable_exe_name}"; Flags: ignoreversion\n'
         f'Source: "{dist_dir}\\*"; DestDir: "{{app}}"; '
-        f'Excludes: "{versioned_exe_name}"; Flags: recursesubdirs ignoreversion\n'
-        + vendor_lines
-        + "\n"
+        f'Excludes: "{versioned_exe_name}"; Flags: recursesubdirs ignoreversion\n' + vendor_lines + "\n"
         "[Icons]\n"
         f'Name: "{{group}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"\n'
         f'Name: "{{autodesktop}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"; '
-        "Tasks: desktopicon\n"
-        + registry_section
+        "Tasks: desktopicon\n" + registry_section
     )
 
 

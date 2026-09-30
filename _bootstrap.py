@@ -50,12 +50,24 @@ LEVEL_ENV = 2
 "команде нужен готовый проект: сабмодули, uv, свежий .venv"
 
 COMMAND_LEVELS = {
-    "help": LEVEL_NONE, "HELP": LEVEL_NONE, "НЕГР": LEVEL_NONE,
-    "pack_code": LEVEL_NONE, "unpack_code": LEVEL_NONE, "screenshot": LEVEL_NONE,
+    "help": LEVEL_NONE,
+    "HELP": LEVEL_NONE,
+    "НЕГР": LEVEL_NONE,
+    "pack_code": LEVEL_NONE,
+    "unpack_code": LEVEL_NONE,
+    "screenshot": LEVEL_NONE,
     "sync": LEVEL_SUBMODULES,
-    "upgrade": LEVEL_ENV, "make": LEVEL_ENV, "build": LEVEL_ENV, "make_nuitka": LEVEL_ENV,
-    "make_nuitka_debug": LEVEL_ENV, "make_pyinstaller": LEVEL_ENV, "make_pyinstaller_onefile": LEVEL_ENV,
-    "convert_ui": LEVEL_ENV, "installer": LEVEL_ENV, "designer": LEVEL_ENV, "doctor": LEVEL_ENV,
+    "upgrade": LEVEL_ENV,
+    "make": LEVEL_ENV,
+    "build": LEVEL_ENV,
+    "make_nuitka": LEVEL_ENV,
+    "make_nuitka_debug": LEVEL_ENV,
+    "make_pyinstaller": LEVEL_ENV,
+    "make_pyinstaller_onefile": LEVEL_ENV,
+    "convert_ui": LEVEL_ENV,
+    "installer": LEVEL_ENV,
+    "designer": LEVEL_ENV,
+    "doctor": LEVEL_ENV,
 }
 """какому уровню подготовки соответствует каждая команда (по имени, включая синонимы).
 Незнакомая команда - LEVEL_NONE: пусть argparse внутри _cli сам скажет, что такой нет.
@@ -80,16 +92,18 @@ def _run_cli(args: List[str]) -> int:
         from ._cli import run_cli
     except SyntaxError as exc:
         version = "%d.%d" % sys.version_info[:2]
-        report_problem(Problem(
-            key="python-too-old",
-            title=f"Этот Python ({version}) слишком старый для pyencase",
-            details=str(exc),
-            hints=[
-                "Нужен Python 3.11+. Для команд, работающих с окружением проекта (make, build, ...) "
-                "это не требуется - pyencase сам создаст .venv с подходящим Python (через uv)",
-                "Для остальных команд (справка, pack_code, screenshot) поставь python 3.11+",
-            ],
-        ))
+        report_problem(
+            Problem(
+                key="python-too-old",
+                title=f"Этот Python ({version}) слишком старый для pyencase",
+                details=str(exc),
+                hints=[
+                    "Нужен Python 3.11+. Для команд, работающих с окружением проекта (make, build, ...) "
+                    "это не требуется - pyencase сам создаст .venv с подходящим Python (через uv)",
+                    "Для остальных команд (справка, pack_code, screenshot) поставь python 3.11+",
+                ],
+            )
+        )
         return 1
 
     return run_cli(args)
@@ -103,7 +117,8 @@ def _warn_if_sudo():
             "pyencase запущен через sudo: созданные .venv и кэш станут принадлежать root и "
             "потом мешать обычному пользователю. Запускай без sudo (sudo pyencase попросит сам, "
             "когда понадобится)",
-            shell.palette.BIYellow, shell.fillers.warning,
+            shell.palette.BIYellow,
+            shell.fillers.warning,
         )
 
 
@@ -112,24 +127,30 @@ def _sync_command(root: Path) -> int:
     в _cli, потому что нужна как раз тогда, когда окружения ещё нет"""
 
     if shutil.which("git") is None:
-        return handle_problem(Problem(
-            key="git-install",
-            title="git не установлен - сабмодули не скачать",
-            hints=["Поставь git (Debian/Ubuntu: sudo apt install git) и повтори"],
-            heal=lambda: _sysdeps.offer_install(["git"], why="Без git сабмодули не скачать"),
-        ))
+        return handle_problem(
+            Problem(
+                key="git-install",
+                title="git не установлен - сабмодули не скачать",
+                hints=["Поставь git (Debian/Ubuntu: sudo apt install git) и повтори"],
+                heal=lambda: _sysdeps.offer_install(["git"], why="Без git сабмодули не скачать"),
+            )
+        )
 
     try:
         _env.update_submodules(root)
     except HealFailed as exc:
-        return handle_problem(Problem(
-            key="submodules-sync:failed",
-            title="git submodule update не удался",
-            details=exc.details,
-            hints=exc.hints,
-        ))
+        return handle_problem(
+            Problem(
+                key="submodules-sync:failed",
+                title="git submodule update не удался",
+                details=exc.details,
+                hints=exc.hints,
+            )
+        )
 
-    shell.print("Сабмодули на месте и соответствуют зафиксированным коммитам", shell.palette.BIGreen, shell.fillers.caption)
+    shell.print(
+        "Сабмодули на месте и соответствуют зафиксированным коммитам", shell.palette.BIGreen, shell.fillers.caption
+    )
     return 0
 
 
@@ -212,17 +233,25 @@ def main(package: str, args: List[str]) -> int:
 
         while owner and code == EXIT_RESTART:
             if rounds >= MAX_ROUNDS:
-                report_problem(Problem(
-                    key="restart-limit",
-                    title=f"pyencase перезапускался {MAX_ROUNDS} раз подряд, но так и не дошёл до команды",
-                    details="Каждое исправление находило следующую проблему - остановился, чтобы не крутиться вечно",
-                    hints=["Посмотри выше, что исправлялось на каждом круге, и лог output/pyencase.log; "
-                           "перезапусти вручную: make (или python3 -m tools.pyencase ...)"],
-                ))
+                report_problem(
+                    Problem(
+                        key="restart-limit",
+                        title=f"pyencase перезапускался {MAX_ROUNDS} раз подряд, но так и не дошёл до команды",
+                        details="Каждое исправление находило следующую проблему - остановился, чтобы не крутиться вечно",
+                        hints=[
+                            "Посмотри выше, что исправлялось на каждом круге, и лог output/pyencase.log; "
+                            "перезапусти вручную: make (или python3 -m tools.pyencase ...)"
+                        ],
+                    )
+                )
                 return 1
 
             rounds += 1
-            shell.print(f"Круг {rounds} из {MAX_ROUNDS}: pyencase заново, с самого начала", shell.palette.Cyan, shell.fillers.caption)
+            shell.print(
+                f"Круг {rounds} из {MAX_ROUNDS}: pyencase заново, с самого начала",
+                shell.palette.Cyan,
+                shell.fillers.caption,
+            )
             code = subprocess.run([sys.executable, "-m", package, *args]).returncode
 
         return code

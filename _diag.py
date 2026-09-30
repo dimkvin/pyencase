@@ -180,7 +180,8 @@ def handle_problem(problem: Problem) -> int:
 
     shell.print(
         "Исправлено - запускаю pyencase заново, с самого начала",
-        shell.palette.BIGreen, shell.fillers.caption,
+        shell.palette.BIGreen,
+        shell.fillers.caption,
     )
     return EXIT_RESTART
 
@@ -201,32 +202,59 @@ def resolve_problem(problem: Problem) -> bool:
 ######################## ======================== разбор чужого вывода ======================== ########################
 
 _PATTERNS = (
-    ("ssl", r"certificate verify failed|SSL certificate problem|UnknownIssuer|invalid peer certificate|"
-            r"self[- ]signed|CERTIFICATE_VERIFY_FAILED|SSLCertVerificationError|unable to get local issuer"),
-    ("dns", r"Could not resolve host|Name or service not known|Temporary failure in name resolution|"
-            r"dns error|failed to lookup address|nodename nor servname|getaddrinfo|Errno -[23]\b"),
+    (
+        "ssl",
+        r"certificate verify failed|SSL certificate problem|UnknownIssuer|invalid peer certificate|"
+        r"self[- ]signed|CERTIFICATE_VERIFY_FAILED|SSLCertVerificationError|unable to get local issuer",
+    ),
+    (
+        "dns",
+        r"Could not resolve host|Name or service not known|Temporary failure in name resolution|"
+        r"dns error|failed to lookup address|nodename nor servname|getaddrinfo|Errno -[23]\b",
+    ),
     ("timeout", r"timed out|timeout|Timeout"),
     ("refused", r"[Cc]onnection refused"),
-    ("network", r"error sending request|[Nn]etwork is unreachable|[Cc]onnection reset|No route to host|"
-                r"Could not connect|Failed to connect|error trying to connect|unable to access|"
-                r"Unable to connect|Failed to fetch|ConnectError|request or response body error"),
-    ("auth", r"Authentication failed|could not read Username|terminal prompts disabled|"
-             r"HTTP status client error \(40[13]|40[13] (?:Unauthorized|Forbidden)|Permission denied \(publickey\)|"
-             r"Host key verification failed|Invalid username or password|Access denied"),
+    (
+        "network",
+        r"error sending request|[Nn]etwork is unreachable|[Cc]onnection reset|No route to host|"
+        r"Could not connect|Failed to connect|error trying to connect|unable to access|"
+        r"Unable to connect|Failed to fetch|ConnectError|request or response body error",
+    ),
+    (
+        "auth",
+        r"Authentication failed|could not read Username|terminal prompts disabled|"
+        r"HTTP status client error \(40[13]|40[13] (?:Unauthorized|Forbidden)|Permission denied \(publickey\)|"
+        r"Host key verification failed|Invalid username or password|Access denied",
+    ),
     ("permission", r"Permission denied|Operation not permitted|Access is denied|EACCES|os error 13"),
     ("disk", r"No space left on device|not enough space|os error 28|ENOSPC"),
-    ("oom", r"cc1(?:plus)?: out of memory|[Oo]ut of memory|Cannot allocate memory|std::bad_alloc|"
-            r"virtual memory exhausted|internal compiler error: Killed|Killed signal|heap space"),
-    ("build_failed", r"Failed to build|failed to build|error: command '.{0,40}' failed|"
-                     r"Microsoft Visual C\+\+ [\d.]+ or greater is required|gcc: command not found|"
-                     r"unable to execute '.{0,20}': No such file|fatal error: Python\.h|Python\.h: No such file"),
-    ("unresolvable", r"No solution found when resolving|requirements are unsatisfiable|not found in the cache|"
-                     r"network was disabled|Because .{0,80} was not found"),
-    ("no_python", r"No interpreter found|No Python .{0,40}found|[Pp]ython .{0,20}is not available|"
-                  r"Failed to (?:find|discover|download) .{0,30}[Pp]ython|python-downloads"),
-    ("broken_venv", r"not a valid Python environment|failed to (?:canonicalize|query Python)|"
-                    r"Broken symlink|failed to (?:remove|create) directory|Failed to inspect Python interpreter|"
-                    r"No such file or directory .{0,40}\.venv|bad interpreter"),
+    (
+        "oom",
+        r"cc1(?:plus)?: out of memory|[Oo]ut of memory|Cannot allocate memory|std::bad_alloc|"
+        r"virtual memory exhausted|internal compiler error: Killed|Killed signal|heap space",
+    ),
+    (
+        "build_failed",
+        r"Failed to build|failed to build|error: command '.{0,40}' failed|"
+        r"Microsoft Visual C\+\+ [\d.]+ or greater is required|gcc: command not found|"
+        r"unable to execute '.{0,20}': No such file|fatal error: Python\.h|Python\.h: No such file",
+    ),
+    (
+        "unresolvable",
+        r"No solution found when resolving|requirements are unsatisfiable|not found in the cache|"
+        r"network was disabled|Because .{0,80} was not found",
+    ),
+    (
+        "no_python",
+        r"No interpreter found|No Python .{0,40}found|[Pp]ython .{0,20}is not available|"
+        r"Failed to (?:find|discover|download) .{0,30}[Pp]ython|python-downloads",
+    ),
+    (
+        "broken_venv",
+        r"not a valid Python environment|failed to (?:canonicalize|query Python)|"
+        r"Broken symlink|failed to (?:remove|create) directory|Failed to inspect Python interpreter|"
+        r"No such file or directory .{0,40}\.venv|bad interpreter",
+    ),
 )
 
 

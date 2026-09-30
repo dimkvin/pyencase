@@ -69,8 +69,12 @@ def uv_version(path: str) -> Optional[str]:
 
     try:
         result = subprocess.run(
-            [path, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, timeout=20, universal_newlines=True,
+            [path, "--version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+            universal_newlines=True,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -90,7 +94,9 @@ def _cached_uvs() -> List[Path]:
     if not root.is_dir():
         return []
 
-    versions = sorted((entry for entry in root.iterdir() if entry.is_dir()), key=lambda e: _version_key(e.name), reverse=True)
+    versions = sorted(
+        (entry for entry in root.iterdir() if entry.is_dir()), key=lambda e: _version_key(e.name), reverse=True
+    )
     return [entry / _exe_name() for entry in versions]
 
 
@@ -158,8 +164,15 @@ def _linux_libc() -> Tuple[str, Tuple[int, int]]:
 def detect_platform() -> Platform:
     machine = platform.machine().lower()
     arch = {
-        "x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64",
-        "armv7l": "armv7l", "armv8l": "armv7l", "i386": "i686", "i686": "i686", "x86": "i686",
+        "x86_64": "x86_64",
+        "amd64": "x86_64",
+        "aarch64": "aarch64",
+        "arm64": "aarch64",
+        "armv7l": "armv7l",
+        "armv8l": "armv7l",
+        "i386": "i686",
+        "i686": "i686",
+        "x86": "i686",
     }.get(machine, machine)
 
     if struct.calcsize("P") == 4:
@@ -282,10 +295,14 @@ def _release_files() -> Tuple[str, List[dict]]:
         meta = json.loads(_http_get(url).decode("utf-8"))
     except (error.URLError, OSError, socket.timeout, ssl.SSLError) as exc:
         if isinstance(exc, error.HTTPError) and exc.code == 404 and pinned:
-            raise HealFailed(f"На PyPI нет uv версии {pinned} ({VERSION_ENV})", [f"Поправь или убери {VERSION_ENV}"]) from exc
+            raise HealFailed(
+                f"На PyPI нет uv версии {pinned} ({VERSION_ENV})", [f"Поправь или убери {VERSION_ENV}"]
+            ) from exc
         raise _explain_network_error(exc, f"Не удалось получить список версий uv с {url}") from exc
     except ValueError as exc:
-        raise HealFailed(f"PyPI вернул не JSON ({exc}) - похоже, прокси подменяет ответ", network_hints(["network"])) from exc
+        raise HealFailed(
+            f"PyPI вернул не JSON ({exc}) - похоже, прокси подменяет ответ", network_hints(["network"])
+        ) from exc
 
     return str(meta["info"]["version"]), list(meta.get("urls") or [])
 
@@ -322,14 +339,17 @@ def install_uv(project_root: Optional[Path] = None) -> str:
         target = detect_platform()
         raise HealFailed(
             f"Для этой платформы ({target.system}/{target.arch}/{target.libc}) на PyPI нет готового uv {version}",
-            [f"Поставь uv любым другим способом и укажи путь: export {PATH_ENV}=/путь/к/uv "
-             "(https://docs.astral.sh/uv/getting-started/installation/)"],
+            [
+                f"Поставь uv любым другим способом и укажи путь: export {PATH_ENV}=/путь/к/uv "
+                "(https://docs.astral.sh/uv/getting-started/installation/)"
+            ],
         )
 
     size_mb = int(wheel.get("size", 0)) / 1_048_576
     shell.print(
         f"uv не найден - скачиваю uv {version} с PyPI ({size_mb:.0f} МБ, {wheel['filename']})",
-        shell.palette.Yellow, shell.fillers.caption,
+        shell.palette.Yellow,
+        shell.fillers.caption,
     )
 
     try:
@@ -342,7 +362,9 @@ def install_uv(project_root: Optional[Path] = None) -> str:
     if expected and actual != expected:
         raise HealFailed(
             f"Контрольная сумма скачанного uv не совпала (ждали {expected[:16]}..., получили {actual[:16]}...)",
-            ["Файл пришёл повреждённым или подменён по дороге (прокси?) - повтори; если повторяется - поставь uv вручную"],
+            [
+                "Файл пришёл повреждённым или подменён по дороге (прокси?) - повтори; если повторяется - поставь uv вручную"
+            ],
         )
 
     folders = [cache_root() / version]

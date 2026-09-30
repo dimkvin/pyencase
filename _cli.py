@@ -43,7 +43,9 @@ def _deploy_confirm_parent() -> argparse.ArgumentParser:
     parent = argparse.ArgumentParser(add_help=False)
     group = parent.add_mutually_exclusive_group()
     group.add_argument(
-        "-y", "--yes", action="store_true",
+        "-y",
+        "--yes",
+        action="store_true",
         help="сразу ДА на вопрос 'отправить готовый exe/bin (или папку сборки у build) "
         "в deploy_dir?', без единого вопроса (см. [tool.pyencase].deploy_dir)",
     )
@@ -61,7 +63,9 @@ def _target_parent() -> argparse.ArgumentParser:
 
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument(
-        "build_target", nargs="?", default="1",
+        "build_target",
+        nargs="?",
+        default="1",
         help="что собирать: '1'/'2'/'3'/... - номер цели по порядку объявления в "
         "[[tool.pyencase.targets]] (по умолчанию '1'; без единого [[targets]] "
         "вовсе - весь [tool.pyencase] как есть, тем же духом, что и раньше), "
@@ -100,27 +104,31 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "не установлен - см. pip install pyencase[nogit])",
     )
     subparsers.add_parser(
-        "make", parents=[deploy_parent, target_parent],
+        "make",
+        parents=[deploy_parent, target_parent],
         help="залпом: build + installer (готовый пакет за 1 команду)",
     )
     subparsers.add_parser(
-        "build", aliases=["make_nuitka"], parents=[deploy_parent, target_parent],
+        "build",
+        aliases=["make_nuitka"],
+        parents=[deploy_parent, target_parent],
         help="только сборка проекта nuitka'й, без упаковки",
     )
     subparsers.add_parser(
-        "make_nuitka_debug", parents=[target_parent],
+        "make_nuitka_debug",
+        parents=[target_parent],
         help="сборка проекта nuitka'й для отладки в 1 файл",
     )
+    subparsers.add_parser("make_pyinstaller", parents=[target_parent], help="сборка проекта pyinstaller'ом")
     subparsers.add_parser(
-        "make_pyinstaller", parents=[target_parent], help="сборка проекта pyinstaller'ом"
-    )
-    subparsers.add_parser(
-        "make_pyinstaller_onefile", parents=[target_parent],
+        "make_pyinstaller_onefile",
+        parents=[target_parent],
         help="сборка проекта pyinstaller'ом в 1 файл",
     )
     subparsers.add_parser("convert_ui", help="конвертировать qt-шные .ui в .py файлы")
     subparsers.add_parser(
-        "installer", parents=[deploy_parent, target_parent],
+        "installer",
+        parents=[deploy_parent, target_parent],
         help="собрать системный пакет (.deb/Inno Setup .exe) из готовой Nuitka-сборки, "
         "см. [tool.pyencase.installer] в pyproject.toml",
     )
@@ -136,39 +144,49 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="сграбить окна offscreen-Qt-скрипта в PNG без живого дисплея (см. _screenshot.py) - "
         "свой проект или чужой, годится и по SSH без монитора",
     )
+    screenshot_parser.add_argument("target", help="путь к запускаемому .py скрипту (сам поднимает QApplication)")
     screenshot_parser.add_argument(
-        "target", help="путь к запускаемому .py скрипту (сам поднимает QApplication)"
-    )
-    screenshot_parser.add_argument(
-        "output", nargs="?", default="screenshot",
+        "output",
+        nargs="?",
+        default="screenshot",
         help="префикс имени файла(ов) - по умолчанию 'screenshot' в текущей директории",
     )
     screenshot_parser.add_argument(
-        "--wait-ms", type=int, default=500,
+        "--wait-ms",
+        type=int,
+        default=500,
         help="сколько ждать (мс) после старта event loop цели перед захватом (по умолчанию 500)",
     )
 
-    pack_code_parser = subparsers.add_parser(
-        "pack_code", help="упаковать весь код в 1 файл для удобной пересылки"
-    )
+    pack_code_parser = subparsers.add_parser("pack_code", help="упаковать весь код в 1 файл для удобной пересылки")
     pack_code_parser.add_argument(
-        "src_dir", nargs="?", default=Path(), type=Path,
+        "src_dir",
+        nargs="?",
+        default=Path(),
+        type=Path,
         help="что паковать (по умолчанию - текущая директория)",
     )
     pack_code_parser.add_argument(
-        "dump_file", nargs="?", default=Path(OUTPUT_FILE), type=Path,
+        "dump_file",
+        nargs="?",
+        default=Path(OUTPUT_FILE),
+        type=Path,
         help=f"куда (по умолчанию - {OUTPUT_FILE})",
     )
 
-    unpack_code_parser = subparsers.add_parser(
-        "unpack_code", help="распаковать весь код из 1 файла"
-    )
+    unpack_code_parser = subparsers.add_parser("unpack_code", help="распаковать весь код из 1 файла")
     unpack_code_parser.add_argument(
-        "dump_file", nargs="?", default=Path(OUTPUT_FILE), type=Path,
+        "dump_file",
+        nargs="?",
+        default=Path(OUTPUT_FILE),
+        type=Path,
         help=f"откуда (по умолчанию - {OUTPUT_FILE})",
     )
     unpack_code_parser.add_argument(
-        "dest_dir", nargs="?", default=Path(), type=Path,
+        "dest_dir",
+        nargs="?",
+        default=Path(),
+        type=Path,
         help="куда распаковать (по умолчанию - текущая директория)",
     )
 
@@ -350,5 +368,6 @@ def _dispatch(argv: list[str]) -> int:
             parser.print_help()
 
     return 0
+
 
 ######################## ======================== MAIN END ======================== ########################
