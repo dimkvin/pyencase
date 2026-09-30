@@ -225,6 +225,13 @@ def print_doc_and_result(func):
     return print_doc_and_result_wrapper
 
 
+BUILD_STAMP_NAME = "__last_build_datetime__"
+"имя метки времени сборки в __init__.py пакета (см. set_mod_meta)"
+
+LEGACY_BUILD_STAMP_NAME = "__last_buld_datetime__"
+"прежнее имя той же метки, с опечаткой - см. set_mod_meta"
+
+
 def do_switch_term(
     filename: str, search_term: str, switch_term: str, max_area: int = 50
 ):
@@ -281,11 +288,12 @@ def set_mod_meta():
         "__version__",
         f'__version__ = "{proj_conf["version"]}"',
     )
-    do_switch_term(
-        f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py",
-        "__last_buld_datetime__",
-        f'__last_buld_datetime__ = "{datetime.now()}"',
-    )
+    init_path = f"{proj_conf['src_path']}/{proj_conf['modname']}/__init__.py"
+    with open(init_path, encoding="utf-8") as init_file:
+        stamp_name = BUILD_STAMP_NAME if BUILD_STAMP_NAME in init_file.read() else LEGACY_BUILD_STAMP_NAME
+    do_switch_term(init_path, stamp_name, f'{BUILD_STAMP_NAME} = "{datetime.now()}"')
+    # у проектов, собиравшихся раньше, строка называется по-старому (с опечаткой) -
+    # заменяется на правильное имя первой же сборкой
 
     if proj_conf.get("display_name"):
         do_switch_term(
