@@ -82,7 +82,7 @@ _FILE_PREFIX = "FILE: "
 
 def load_gitignore(root_path: Path) -> list:
     """Загружает паттерны из .gitignore"""
-    patterns = []
+    patterns: list[str] = []
     gitignore_path = root_path / ".gitignore"
 
     if not gitignore_path.exists():
@@ -205,7 +205,7 @@ def collect_files(root_path: Path, gitignore_patterns: list):
 def generate_tree(files: list) -> str:
     """Генерирует красивое дерево из списка файлов"""
     # Строим вложенный словарь
-    tree = {}
+    tree: dict = {}
     for rel_path, _ in files:
         parts = rel_path.parts
         current = tree

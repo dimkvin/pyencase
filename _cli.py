@@ -283,7 +283,7 @@ def _dispatch(argv: list[str]) -> int:
             # Launcher его не видел вовсе). Возвращена ОДИН раз на всю команду
             # (не в цикле по target_conf) - конвертация общая на проект, не per-target
             convert_ui()
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 if not pack_from_nuitka():
@@ -304,7 +304,7 @@ def _dispatch(argv: list[str]) -> int:
             # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
             # (см. deploy_dist_dir), а не готовый .deb/.exe
             convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 if not pack_from_nuitka():
@@ -314,7 +314,7 @@ def _dispatch(argv: list[str]) -> int:
 
         case "make_nuitka_debug":
             convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 if not pack_from_nuitka(True):
@@ -323,14 +323,14 @@ def _dispatch(argv: list[str]) -> int:
 
         case "make_pyinstaller":
             convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 pack_from_pyinstaller_dir()
 
         case "make_pyinstaller_onefile":
             convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 set_mod_meta()
                 pack_from_pyinstaller_onefile()
@@ -339,7 +339,7 @@ def _dispatch(argv: list[str]) -> int:
             convert_ui()
 
         case "installer":
-            for target_conf in target_confs:
+            for target_conf in target_confs or []:
                 _core.proj_conf = target_conf
                 result = install_package(force=force)
                 if result != 0:

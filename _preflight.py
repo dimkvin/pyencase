@@ -302,7 +302,7 @@ def diagnose_build_failure(output: str, what: str = "Nuitka") -> bool:
     tags = classify(text)
     signs = [name for name, pattern in _BUILD_SIGNS if re.search(pattern, text)]
 
-    missing = [name for name in ("compiler", "patchelf", "python-headers") if name in signs]
+    missing: list[str] = [name for name in ("compiler", "patchelf", "python-headers") if name in signs]
     problem: Problem
 
     if missing:

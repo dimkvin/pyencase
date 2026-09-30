@@ -9,6 +9,7 @@ import platform
 import re
 import shutil
 import sys
+import uuid
 from pathlib import Path
 from subprocess import run
 
@@ -342,7 +343,7 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     _write_desktop_entry(staging, package_name, _core.display_name(), icon_path, vendor_org, mime_type)
 
     needs_mime_hooks = mime_type is not None
-    if needs_mime_hooks:
+    if mime_type is not None:
         _write_mime_package_xml(staging, package_name, mime_type)
 
     debian_dir = staging / "DEBIAN"
@@ -575,6 +576,10 @@ def _iscc_from_registry() -> list[Path]:
     Program Files (Inno Setup можно поставить куда угодно и без прав администратора).
     Не Windows - пустой список"""
 
+    if sys.platform != "win32":
+        return []
+        # реестр есть только у Windows (проверка платформы понятна и типизатору)
+
     try:
         import winreg
     except ImportError:
@@ -628,9 +633,9 @@ def _iscc_from_folders() -> list[Path]:
         ("ProgramW6432", ""),
         ("LocalAppData", "Programs"),
     ):
-        base = os.environ.get(env_var)
-        if base:
-            bases.append(Path(base) / subpath)
+        env_base = os.environ.get(env_var)
+        if env_base:
+            bases.append(Path(env_base) / subpath)
 
     found: dict[Path, tuple[int, ...]] = {}
     for base in bases:

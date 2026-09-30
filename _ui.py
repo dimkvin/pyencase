@@ -74,7 +74,7 @@ def pyside6_rcc(
     shell.print(f"Файл ресурсов обновлён в {rc_py} !", shell.palette.BIYellow)
 
 
-def pyside_uic(ui: Path, ui_py: Path, rc_py: Path = None):
+def pyside_uic(ui: Path, ui_py: Path, rc_py: Path | None = None):
     """Конвертация через pyside6-uic
 
     Аргументы:

@@ -69,7 +69,8 @@ def main(argv: list[str]) -> int:
         original_init(self, *args, **kwargs)
         QTimer.singleShot(wait_ms, capture_and_quit)
 
-    QApplication.__init__ = patched_init
+    QApplication.__init__ = patched_init  # type: ignore[method-assign]
+    # подмена намеренная - см. докстринг модуля
 
     sys.argv = [target]
     try:

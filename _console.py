@@ -29,8 +29,9 @@ for _stream in (sys.stdout, sys.stderr):
     # ANSI-кодовую страницу (напр. cp1251) - shell.print ниже печатает не только
     # кириллицу, но и рамки из box-drawing символов, которых там нет -
     # UnicodeEncodeError и падение сборки посреди самого первого вывода
-    if _stream is not None and (_stream.encoding or "").lower() != "utf-8":
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+    _reconfigure = getattr(_stream, "reconfigure", None)
+    if _reconfigure is not None and (getattr(_stream, "encoding", "") or "").lower() != "utf-8":
+        _reconfigure(encoding="utf-8", errors="replace")
 
 try:
     import colorama
@@ -270,6 +271,7 @@ def _run_tee_pipe(command, cwd, env) -> TeeResult:
     buffer = bytearray()
 
     try:
+        assert process.stdout is not None  # stdout=PIPE выше
         for raw in iter(process.stdout.readline, b""):
             text = mask_secrets(raw.decode("utf-8", errors="replace"))
             _keep_tail(buffer, text.encode("utf-8"))
