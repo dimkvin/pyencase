@@ -5,10 +5,8 @@ unpack_code) - для пересылки целиком, без архивато
 
 import os
 import re
-
-from pathlib import Path
 from datetime import datetime
-
+from pathlib import Path
 
 # === НАСТРОЙКИ ===
 
@@ -91,7 +89,7 @@ def load_gitignore(root_path: Path) -> list:
         print(f"[!] .gitignore не найден в {root_path}")
         return patterns
 
-    with open(gitignore_path, "r", encoding="utf-8", errors="ignore") as f:
+    with open(gitignore_path, encoding="utf-8", errors="ignore") as f:
         for line in f:
             line = line.strip()
             # Пропускаем пустые строки и комментарии
@@ -284,7 +282,7 @@ def pack_code(root_path: Path, output_path: Path):
             out.write(f"{_FILE_SEP}\n")
 
             try:
-                with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
+                with open(abs_path, encoding="utf-8", errors="replace") as f:
                     content = f.read()
                 out.write(content)
                 # Гарантируем что каждый файл заканчивается \n
@@ -323,7 +321,7 @@ def unpack_code(dump_path: Path | str, dest_path: Path | str = "."):
         print(f"[!] Файл не найден: {dump_path}")
         return
 
-    with open(dump_path, "r", encoding="utf-8") as f:
+    with open(dump_path, encoding="utf-8") as f:
         content = f.read()
 
     # Парсим блоки файлов по маркерам

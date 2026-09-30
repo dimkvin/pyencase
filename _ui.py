@@ -3,7 +3,6 @@ Qt-инструменты: .ui/.qrc -> .py (convert_ui) и запуск Qt Desig
 """
 
 import os
-
 from pathlib import Path
 from subprocess import run
 

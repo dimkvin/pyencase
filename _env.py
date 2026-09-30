@@ -16,8 +16,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
-
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -325,7 +323,7 @@ def _remove_venv(root: Path, venv: Path):
     try:
         shutil.rmtree(venv)
     except OSError as exc:
-        raise HealFailed(str(exc), network_hints(["permission"]) + [f"Удали {venv} вручную и повтори"])
+        raise HealFailed(str(exc), network_hints(["permission"]) + [f"Удали {venv} вручную и повтори"]) from exc
 
 
 def sync_venv(

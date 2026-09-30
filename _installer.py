@@ -9,12 +9,12 @@ import platform
 import re
 import shutil
 import sys
-
 from pathlib import Path
 from subprocess import run
 
 from . import _core
 from ._core import _dist_dir, _output_dir, is_linux, shell
+
 
 def find_executable(dist_dir: Path, homename: str, extension: str) -> Path:
     "исполняемый файл, который Nuitka --standalone оставила внутри dist_dir"

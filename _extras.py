@@ -3,11 +3,11 @@
 """
 
 import shutil
-
 from pathlib import Path
 
 from . import _core
 from ._core import shell
+
 
 def flash_upload(src: Path, dest: Path):
     "скинуть на флешку"

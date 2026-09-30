@@ -30,7 +30,6 @@ import struct
 import subprocess
 import sys
 import zipfile
-
 from pathlib import Path
 from typing import List, NamedTuple, Optional, Tuple
 from urllib import error, request
@@ -283,10 +282,10 @@ def _release_files() -> Tuple[str, List[dict]]:
         meta = json.loads(_http_get(url).decode("utf-8"))
     except (error.URLError, OSError, socket.timeout, ssl.SSLError) as exc:
         if isinstance(exc, error.HTTPError) and exc.code == 404 and pinned:
-            raise HealFailed(f"На PyPI нет uv версии {pinned} ({VERSION_ENV})", [f"Поправь или убери {VERSION_ENV}"])
-        raise _explain_network_error(exc, f"Не удалось получить список версий uv с {url}")
+            raise HealFailed(f"На PyPI нет uv версии {pinned} ({VERSION_ENV})", [f"Поправь или убери {VERSION_ENV}"]) from exc
+        raise _explain_network_error(exc, f"Не удалось получить список версий uv с {url}") from exc
     except ValueError as exc:
-        raise HealFailed(f"PyPI вернул не JSON ({exc}) - похоже, прокси подменяет ответ", network_hints(["network"]))
+        raise HealFailed(f"PyPI вернул не JSON ({exc}) - похоже, прокси подменяет ответ", network_hints(["network"])) from exc
 
     return str(meta["info"]["version"]), list(meta.get("urls") or [])
 
@@ -336,7 +335,7 @@ def install_uv(project_root: Optional[Path] = None) -> str:
     try:
         data = _http_get(str(wheel["url"]), timeout=120)
     except (error.URLError, OSError, socket.timeout, ssl.SSLError) as exc:
-        raise _explain_network_error(exc, f"Не удалось скачать {wheel['url']}")
+        raise _explain_network_error(exc, f"Не удалось скачать {wheel['url']}") from exc
 
     expected = str(wheel.get("digests", {}).get("sha256", ""))
     actual = hashlib.sha256(data).hexdigest()

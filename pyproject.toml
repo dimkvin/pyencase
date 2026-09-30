@@ -39,3 +39,30 @@ packages = ["pyencase"]
 # без src/pyencase/ обёртки) - иначе внутреннее "python -m tools.pyencase" внутри
 # проектов, где он подключён сабмодулем, перестало бы работать
 package-dir = { pyencase = "." }
+
+[tool.ruff]
+# те же правила, что у проекта, который подключает pyencase (Barriator) - но свои,
+# чтобы pyencase проверялся одинаково и сам по себе
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# лончер (см. per-file-target-version ниже) оставляет typing.List/Optional: с
+# `from __future__ import annotations` новый синтаксис аннотаций формально работает и
+# на 3.8, но лончер встречает любой старый системный python - не рискуем ради стиля
+"{__main__,_bootstrap,_env,_uv,_sysdeps,_diag,_console}.py" = ["UP"]
+
+[tool.ruff.per-file-target-version]
+# лончер встречает СИСТЕМНЫЙ python старше 3.11 и обязан оставаться синтаксисом
+# Python 3.8 (см. README, "Лончер") - UP не должен переписывать его под 3.11
+"__main__.py" = "py38"
+"_bootstrap.py" = "py38"
+"_env.py" = "py38"
+"_uv.py" = "py38"
+"_sysdeps.py" = "py38"
+"_diag.py" = "py38"
+"_console.py" = "py38"

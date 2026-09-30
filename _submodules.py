@@ -6,7 +6,6 @@ import math
 import shutil
 import threading
 import time
-
 from pathlib import Path
 
 from . import _core, _env

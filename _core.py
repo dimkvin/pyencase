@@ -10,12 +10,12 @@ import os
 import platform
 import shutil
 import sys
-
 from datetime import datetime
 from pathlib import Path
 from subprocess import CompletedProcess, run
 
 from ._console import shell
+
 # shell (цветной вывод, лог в файл) живёт в _console - им пользуется и лончер,
 # который работает ещё ДО того, как этот модуль вообще можно импортировать (см.
 # докстринг _console). Здесь - тот же объект под прежним именем: остальные модули
@@ -238,7 +238,7 @@ def do_switch_term(
     """Замена (всей) строки в файле
     меняет строку с search_term на switch_term"""
 
-    with open(filename, "r", encoding="utf-8") as file:
+    with open(filename, encoding="utf-8") as file:
         # Читаем весь файл
         lines = file.readlines()
 

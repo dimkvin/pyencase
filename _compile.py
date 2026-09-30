@@ -10,6 +10,7 @@ from ._console import run_tee
 from ._core import _output_dir, is_linux, proj_conf_init, shell
 from ._preflight import diagnose_build_failure
 
+
 def pack_from_pyinstaller_onefile():
     """Упаковка в exe
     вызов настроенного pyinstaller`а"""

@@ -14,7 +14,6 @@ _extras (мелочи). Общий фундамент, которым польз
 """
 
 import argparse
-
 from pathlib import Path
 
 from . import _core
