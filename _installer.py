@@ -150,13 +150,7 @@ def deploy_package(package_path: Path, *, force: bool | None = None):
     if not _confirm(f"Скопировать {package_path.name} в {deploy_dir}?", force=force):
         return
 
-    global shutil
-    import shutil
-
-    target = deploy_dir / package_path.name
-    shutil.copyfile(package_path, target)
-
-    shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+    _publish(package_path, deploy_dir / package_path.name)
 
 
 def deploy_dist_dir(*, force: bool | None = None):
@@ -192,11 +186,56 @@ def deploy_dist_dir(*, force: bool | None = None):
     if not _confirm(f"Скопировать папку сборки {dist_dir.name} в {deploy_dir}?", force=force):
         return
 
-    target = deploy_dir / dist_dir.name
-    shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(dist_dir, target)
+    _publish(dist_dir, deploy_dir / dist_dir.name)
+
+
+def _publish(source: Path, target: Path) -> bool:
+    """скопировать готовый пакет (файл) или папку сборки в deploy_dir так, чтобы на
+    сетевой шаре никогда не лежало недописанное под настоящим именем: сначала под
+    временным (<имя>.part), сверка размера, потом переименование.
+
+    Копирует shutil.copy2, а не copyfile: на Windows (Python 3.12+) это родной
+    CopyFile2 - тот же путь, что у Проводника; copyfile пишет сам кусками по 1 МБ,
+    и на \\\\tech.valcom.ru это падало посреди файла OSError: [Errno 22] Invalid
+    argument (живьём, 2026-09-30, Python 3.14), оставляя на шаре обрубок setup.exe.
+    Ошибка - не трейсбек на всю команду: пакет уже собран, выкладка - удобство (см.
+    deploy_package), достаточно понятно сказать, что не вышло и где лежит пакет"""
+
+    partial = target.with_name(target.name + ".part")
+
+    try:
+        _remove(partial)
+        if source.is_dir():
+            shutil.copytree(source, partial)
+            _remove(target)
+            # папку поверх папки os.replace на Windows не переименует
+        else:
+            shutil.copy2(source, partial)
+            copied, expected = partial.stat().st_size, source.stat().st_size
+            if copied != expected:
+                raise OSError(f"скопировалось {copied} байт из {expected}")
+        os.replace(partial, target)
+    except OSError as exc:
+        _remove(partial)
+        shell.print(
+            f"Не удалось скопировать {source.name} в {target.parent}: {exc}\n"
+            f"Пакет цел и лежит в {source.parent} - скопируйте его вручную",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return False
 
     shell.print(f"Скопировано в {target}", shell.palette.BIGreen, shell.fillers.caption)
+    return True
+
+
+def _remove(path: Path):
+    "удалить файл или папку, если есть - остатки прошлой неудачной выкладки"
+
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    elif path.exists():
+        path.unlink()
 
 
 def _confirm(question: str, *, force: bool | None = None) -> bool:
