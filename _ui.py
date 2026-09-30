@@ -176,8 +176,6 @@ def run_designer():
     у pyside6_rcc/pyside_uic выше)"""
 
     src_path = str(Path(_core.proj_conf.get("src_path", "")).absolute())
-    # cwd = Path.cwd()
-    # os.chdir(src_path)
 
     os.environ["PYSIDE_DESIGNER_PLUGINS"] = src_path
     # регистрируем модули
@@ -189,4 +187,3 @@ def run_designer():
     )
     run([_find_console_script("pyside6-designer") or "pyside6-designer"])
 
-    # os.chdir(cwd)

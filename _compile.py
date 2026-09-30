@@ -24,8 +24,6 @@ def pack_from_pyinstaller_onefile():
     src_path = str(Path(_core.proj_conf["src_path"]).absolute())
     modname = str(_core.proj_conf["modname"])
     module = src_path + "/" + modname
-    # add_data = module + f":./{modname}"
-    "Путь к приложению и соответсвующее расположение внутри бинарника"
     dist_path = str(Path("./output").absolute())
     "Папка вывода"
     main_path = str(Path(f"{module}/__main__.py").absolute())
@@ -45,13 +43,11 @@ def pack_from_pyinstaller_onefile():
         + ("bin" if is_linux() else "exe"),
         "--clean",
         "--optimize=2",
-        # f"--add-data={add_data}",
         f"--distpath={dist_path}",  # Папка вывода # Where to put the bundled app (default: ./dist)
         f"--collect-all=./{module}",
         main_path,
     ]
 
-    # print(shell.palette.BBlack)
 
     result = run_tee(command)
     if result.returncode == 0:
@@ -61,7 +57,6 @@ def pack_from_pyinstaller_onefile():
     else:
         diagnose_build_failure(result.output, "PyInstaller")
 
-    # print(shell.palette.NC)
 
 
 def pack_from_pyinstaller_dir():
@@ -101,7 +96,6 @@ def pack_from_pyinstaller_dir():
         main_path,
     ]
 
-    # print(shell.palette.BBlack)
 
     result = run_tee(command)
     if result.returncode == 0:
@@ -111,7 +105,6 @@ def pack_from_pyinstaller_dir():
     else:
         diagnose_build_failure(result.output, "PyInstaller")
 
-    # print(shell.palette.NC)
 
 
 def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:
@@ -1015,7 +1008,6 @@ def pack_from_nuitka(debug=False) -> bool:
         f"--output-dir={_output_dir()}",
         f"--windows-icon-from-ico={_core.proj_conf['icon']}",
         f"--linux-icon={_core.proj_conf['icon']}",
-        # "--company-name=VALCOM",
         f"--product-name={str(_core.proj_conf['modname']).rsplit(' ')[0]}",
         # f"--copyright={© 2024 МояКомпания}"
         "--enable-plugins=pyside6",
