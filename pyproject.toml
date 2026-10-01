@@ -68,3 +68,12 @@ ignore = ["E501"]
 "_sysdeps.py" = "py38"
 "_diag.py" = "py38"
 "_console.py" = "py38"
+
+[tool.ruff.lint.isort]
+known-first-party = ["pyencase"]
+# тесты импортируют проверяемый пакет как pyencase (см. tests/conftest.py)
+
+[tool.pytest.ini_options]
+# `python -m pytest` из корня pyencase; нужен только pytest (тестам скриншота -
+# ещё и PySide6, без него они пропускаются)
+testpaths = ["tests"]
