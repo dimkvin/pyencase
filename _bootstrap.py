@@ -43,7 +43,7 @@ SKIP_ENV = "PYENCASE_NO_BOOTSTRAP"
 "аварийный выключатель: PYENCASE_NO_BOOTSTRAP=1 - запустить команду как есть, без проверок окружения"
 
 LEVEL_NONE = 0
-"команде не нужен ни проект, ни окружение (справка, упаковка кода, скриншот)"
+"команде не нужен ни проект, ни окружение (справка, упаковка кода, скриншот, vsix)"
 LEVEL_SUBMODULES = 1
 "нужен проект и git (sync) - но не окружение: команда как раз для того, когда окружения ещё нет"
 LEVEL_ENV = 2
@@ -56,6 +56,7 @@ COMMAND_LEVELS = {
     "pack_code": LEVEL_NONE,
     "unpack_code": LEVEL_NONE,
     "screenshot": LEVEL_NONE,
+    "vsix": LEVEL_NONE,
     "sync": LEVEL_SUBMODULES,
     "upgrade": LEVEL_ENV,
     "make": LEVEL_ENV,
@@ -66,6 +67,7 @@ COMMAND_LEVELS = {
     "make_pyinstaller_onefile": LEVEL_ENV,
     "convert_ui": LEVEL_ENV,
     "installer": LEVEL_ENV,
+    "flash": LEVEL_ENV,
     "designer": LEVEL_ENV,
     "doctor": LEVEL_ENV,
 }

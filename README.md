@@ -15,22 +15,17 @@ pip install pyencase
 Если поставлен через pip:
 
 ```
-pyencase make      # залпом: сборка Nuitka'й + системный пакет
-pyencase build     # только сборка, без пакета
-pyencase installer # упаковать уже готовую сборку
-pyencase doctor    # готова ли машина к сборке (ничего не меняет)
-pyencase help      # полный список команд
+pyencase make             # залпом: сборка Nuitka'й + системный пакет
+pyencase build            # только сборка, без пакета
+pyencase installer        # упаковать уже готовую сборку
+pyencase flash /media/usb # скопировать готовый пакет в папку (флешку)
+pyencase doctor           # готова ли машина к сборке (ничего не меняет)
+pyencase vsix ms-python.vscode-pylance --platform linux-x64  # ссылка на .vsix для машины без интернета
+pyencase help             # полный список команд
 ```
 
-Если подключён сабмодулем внутри проекта (как в Barriator):
-
-```
-python -m tools.pyencase make
-python -m tools.pyencase build
-python -m tools.pyencase installer
-python -m tools.pyencase doctor
-python -m tools.pyencase help
-```
+Если подключён git-сабмодулем внутри проекта (в `tools/pyencase`) - то же самое через
+`python -m tools.pyencase <команда>`.
 
 ### Свежий клон -> одна команда
 
@@ -121,7 +116,7 @@ icon/homename/src_path, никакого массива не нужно вовс
 элементом массива `[[tool.pyencase.targets]]` (см. `example_pyproject.toml`),
 номер - просто порядок объявления, с единицы; никакая цель не отдаётся особый
 статус "основной". Команды `make`/`build`/`make_nuitka_debug`/
-`make_pyinstaller*`/`installer` принимают позиционный аргумент - что собирать:
+`make_pyinstaller*`/`installer`/`flash` принимают позиционный аргумент - что собирать:
 
 ```
 python -m tools.pyencase build        # цель "1" (по умолчанию)
@@ -131,7 +126,7 @@ python -m tools.pyencase build все    # все цели по очереди (
 
 `make 1`/`make 2`/... в Makefile проекта - тот же номер целиком (полный
 пайплайн sync+build+installer, `pyencase make N`), если завести правило
-`%:` (см. Makefile самого pyencase-проекта Barriator - готовый образец).
+`%:`, передающее имя цели в `python -m tools.pyencase make $@`.
 
 У проекта без единого `[[tool.pyencase.targets]]` это не заметно вообще -
 поведение без аргумента (или с "1") такое же, как у простого однопроектного
@@ -148,6 +143,21 @@ exe/пакета и `AppId` от него не зависят: по ним об�
 кракозябры. Сборка ещё и проставляет имя в `<src_path>/<пакет>/__init__.py`
 (`__display_name__ = "..."`, строка должна там уже стоять - как `__version__`), чтобы
 приложение показывало в заголовках окон то же самое имя из того же места.
+
+### Сборка Nuitka: плагины, LTO, сведения о файле
+
+Всё настраивается в `[tool.pyencase.nuitka]` (см. `example_pyproject.toml`), по умолчанию
+выводится из уже заданного:
+
+- `plugins` - плагины Nuitka. Не задан - по `[project].dependencies`: PySide6 -> `pyside6`,
+  PyQt6 -> `pyqt6` и т.п. Проект без Qt плагин Qt не получает.
+- `lto` - `"yes"` (по умолчанию, лучший код, но линковка большого проекта - десятки минут),
+  `"no"` (в разы быстрее), `"auto"`.
+- `product_name`/`company_name`/`copyright` - сведения о файле (свойства exe, Info.plist). По
+  умолчанию: `display_name`, `[tool.pyencase.installer].vendor_org`, "© <год> <авторы из [project]>".
+
+Язык установщика (мастер Inno Setup, памятка в `.dmg`) - `[tool.pyencase.installer].language`,
+по умолчанию `"russian"`.
 
 ### Платформы: Linux, Windows, macOS
 

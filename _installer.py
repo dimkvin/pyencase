@@ -1,6 +1,7 @@
 """
 Упаковка готовой сборки в системный пакет (.deb на Linux, Inno Setup .exe на
-Windows) и её доставка в [tool.pyencase].deploy_dir - см. install_package.
+Windows, .dmg на macOS) и её доставка: в [tool.pyencase].deploy_dir (см.
+install_package) или в любую указанную папку (см. copy_package_to).
 """
 
 import html
@@ -71,16 +72,56 @@ def _vendor_org() -> str:
     return str(_core.proj_conf["installer"].get("vendor_org") or _core.proj_conf["homename"])
 
 
+def _language() -> str:
+    """язык, на котором установщик говорит с пользователем: мастер Inno Setup, памятка в
+    .dmg - [tool.pyencase.installer].language, по умолчанию русский"""
+
+    return str(_core.proj_conf["installer"].get("language") or "russian")
+
+
+######################## ======================== имена пакетов ======================== ########################
+# Одно место, где пакет получает имя: и сборка, и поиск уже собранного (copy_package_to) берут его отсюда
+
+
+def _package_name() -> str:
+    """имя пакета для .deb/.dmg и папки установки на Linux. Debian Policy: только строчные,
+    цифры, -, +, . (подчёркивание НЕ входит), а modname - имя python-пакета, в нём "_"
+    обычное дело - поэтому на дефис. Тем же именем становятся /opt-папка, симлинк /usr/bin,
+    .desktop и MIME-тип"""
+
+    return str(_core.proj_conf["modname"]).lower().replace("_", "-")
+
+
+def deb_path(output_dir: Path) -> Path:
+    return output_dir / f"{_package_name()}_{_core.proj_conf['version']}_{_debian_arch()}.deb"
+
+
+def _windows_installer_basename() -> str:
+    "имя setup.exe без расширения (OutputBaseFilename в .iss)"
+
+    return f"{_core.proj_conf['homename']}_{_core.proj_conf['version']}_setup"
+
+
+def windows_installer_path(output_dir: Path) -> Path:
+    return output_dir / f"{_windows_installer_basename()}.exe"
+
+
+def dmg_path(output_dir: Path) -> Path:
+    return output_dir / f"{_package_name()}_{_core.proj_conf['version']}_{platform.machine()}.dmg"
+
+
+######################## ======================== сборка и доставка ======================== ########################
+
+
 def install_package(*, force: bool | None = None):
     """Собрать системный пакет из уже готовой сборки Nuitka (output/<имя_пакета>.dist/,
     на macOS - <имя_пакета>.app; см. `python -m tools.pyencase make`): .deb на linux
     (/opt/<vendor_org>/<пакет> + симлинк в /usr/bin), инсталлятор Inno Setup (.exe) на
     windows (Program Files\\<vendor_org>\\<Имя>), образ .dmg на macOS - требует секцию
     [tool.pyencase.installer] в pyproject.toml проекта (см.
-    example_pyproject.toml). vendor_data_dirs (например settings/ у Barriator -
-    конфигурация.db/темы/шрифты) едут рядом с бинарником read-only, per-user копию
-    досевает уже само приложение при первом старте - это забота самого проекта,
-    не installer'а.
+    example_pyproject.toml). vendor_data_dirs (заводские данные: конфиги, темы,
+    шрифты) едут рядом с бинарником read-only, per-user копию досевает уже само
+    приложение при первом старте - это забота самого проекта, не installer'а.
 
     force - см. deploy_package()/_confirm() - -y/--yes/-n/--no из командной строки"""
 
@@ -180,17 +221,50 @@ def deploy_dist_dir(*, force: bool | None = None):
     _publish(dist_dir, deploy_dir / dist_dir.name)
 
 
+def copy_package_to(destination: Path) -> int:
+    """скопировать уже собранный пакет-установщик (см. install_package) в папку - на
+    флешку, в общую папку и т.п. Тем же осторожным копированием, что и выкладка в
+    deploy_dir (см. _publish), но без вопроса: папку человек назвал сам. 0 - скопировано"""
+
+    if "installer" not in _core.proj_conf:
+        shell.print(
+            "Нет секции [tool.pyencase.installer] в pyproject.toml - пакет не собирается, копировать нечего",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return 1
+
+    package_path = current_platform().package_path(_output_dir())
+    if not package_path.is_file():
+        shell.print(
+            f"{package_path} не найден - сначала соберите пакет: python -m tools.pyencase make (или installer)",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return 1
+
+    if not destination.is_dir():
+        shell.print(
+            f"Папки {destination} нет (флешка не подключена?)",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return 1
+
+    return 0 if _publish(package_path, destination / package_path.name) else 1
+
+
 def _publish(source: Path, target: Path) -> bool:
-    """скопировать готовый пакет (файл) или папку сборки в deploy_dir так, чтобы на
-    сетевой шаре никогда не лежало недописанное под настоящим именем: сначала под
-    временным (<имя>.part), сверка размера, потом переименование.
+    """скопировать готовый пакет (файл) или папку сборки так, чтобы на месте назначения
+    (сетевая шара, флешка) никогда не лежало недописанное под настоящим именем: сначала
+    под временным (<имя>.part), сверка размера, потом переименование.
 
     Копирует shutil.copy2, а не copyfile: на Windows (Python 3.12+) это родной
-    CopyFile2 - тот же путь, что у Проводника; copyfile пишет сам кусками по 1 МБ,
-    и на \\\\tech.valcom.ru это падало посреди файла OSError: [Errno 22] Invalid
-    argument (живьём, 2026-09-30, Python 3.14), оставляя на шаре обрубок setup.exe.
-    Ошибка - не трейсбек на всю команду: пакет уже собран, выкладка - удобство (см.
-    deploy_package), достаточно понятно сказать, что не вышло и где лежит пакет"""
+    CopyFile2 - тот же путь, что у Проводника; copyfile пишет сам кусками по 1 МБ, и
+    на сетевой шаре Windows это может оборваться посреди файла (OSError: [Errno 22]
+    Invalid argument), оставив обрубок setup.exe. Ошибка - не трейсбек на всю
+    команду: пакет уже собран, доставка - удобство, достаточно понятно сказать, что не
+    вышло и где лежит пакет"""
 
     partial = target.with_name(target.name + ".part")
 
@@ -294,18 +368,10 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     /usr/bin/<пакет> при этом тоже не нужно переписывать на новый путь при апдейте."""
 
     vendor_org = _vendor_org()
-    # БЕЗ .lower(): раньше принудительно приводили к нижнему регистру, следуя
-    # обычаю Linux-пакетов класть вендорскую папку строчными - но vendor_org это
-    # БРЕНД (см. app.setOrganizationName("Valcom") в vme100dg_configurator/app.py, тот же
-    # регистр везде в репозитории), Debian Policy строчных для /opt не требует
-    # (обязателен нижний регистр только у самого имени .deb-пакета - package_name
-    # ниже, тот САНИТИЗИРУЕТСЯ отдельно, см. его комментарий)
-    #
-    # Debian Policy: имя пакета - только строчные/цифры/-/+/. (подчёркивание
-    # НЕ входит) - modname это питон-имя пакета (import-путь, может содержать
-    # "_"), для .deb сажаем на дефис отдельно; тем же именем заодно
-    # становятся /opt-папка, симлинк /usr/bin, .desktop, MIME-тип ниже
-    package_name = str(_core.proj_conf["modname"]).lower().replace("_", "-")
+    # регистр как задан, без .lower(): vendor_org - бренд (обычно совпадает с
+    # setOrganizationName самого приложения), а Debian Policy требует строчных только
+    # у имени пакета (см. _package_name), не у папки в /opt
+    package_name = _package_name()
     version = str(_core.proj_conf["version"])
     arch = _debian_arch()
     homename = str(_core.proj_conf["homename"])
@@ -342,17 +408,17 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     if needs_mime_hooks:
         _write_maintainer_scripts(debian_dir)
 
-    deb_path = output_dir / f"{package_name}_{version}_{arch}.deb"
-    _run_dpkg_deb(staging, deb_path)
+    package_path = deb_path(output_dir)
+    _run_dpkg_deb(staging, package_path)
 
-    return deb_path
+    return package_path
 
 
 def _file_association_mime_type(package_name: str) -> str | None:
     """MIME-тип файлов, которые открывает это приложение - производный от
-    [tool.pyencase.installer].file_extension (например ".db" -> "application/
-    x-vme100dg-configurator-db"), None, если ключ не задан вовсе (тогда никакой ассоциации,
-    как и раньше). СВОЙ, не переиспользующий чужой существующий MIME-тип (для
+    [tool.pyencase.installer].file_extension (например пакет my-app и ".db" -> "application/
+    x-my-app-db"), None, если ключ не задан вовсе (тогда никакой ассоциации). СВОЙ, не
+    переиспользующий чужой существующий MIME-тип (для
     ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
     glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
     помощью", не отбирая обработчик по умолчанию (тот же принцип, что и у
@@ -499,7 +565,10 @@ def _run_dpkg_deb(staging: Path, deb_path: Path):
         ) from exc
 
 
-FIRST_LAUNCH_NOTE = """{name} - первый запуск
+FIRST_LAUNCH_NOTES = {
+    "russian": (
+        "Первый запуск.txt",
+        """{name} - первый запуск
 
 Перетащите «{name}» в папку «Программы».
 
@@ -514,8 +583,30 @@ macOS скажет, что не может проверить разработч
 
 Если macOS пишет, что программа «повреждена», выполните в Терминале:
     xattr -dr com.apple.quarantine "/Applications/{name}.app"
-"""
-"памятка внутри .dmg - см. _build_dmg"
+""",
+    ),
+    "english": (
+        "First launch.txt",
+        """{name} - first launch
+
+Drag "{name}" to the Applications folder.
+
+The app is not signed with an Apple developer certificate, so on the first launch
+macOS will say it cannot verify the developer. You need to do this once:
+
+1. Open Applications in Finder.
+2. Right-click (or Control-click) "{name}" and choose Open.
+3. Click Open in the dialog that appears.
+
+After that the app starts with a normal double-click.
+
+If macOS says the app "is damaged", run in Terminal:
+    xattr -dr com.apple.quarantine "/Applications/{name}.app"
+""",
+    ),
+}
+"""памятка внутри .dmg (см. _build_dmg): язык - [tool.pyencase.installer].language (см.
+_language), имя файла и текст. Языка нет в словаре - английская"""
 
 
 def _build_dmg(app_dir: Path, output_dir: Path) -> Path:
@@ -533,7 +624,7 @@ def _build_dmg(app_dir: Path, output_dir: Path) -> Path:
 
     display_name = _core.display_name()
     version = str(_core.proj_conf["version"])
-    package_name = str(_core.proj_conf["modname"]).lower().replace("_", "-")
+    package_name = _package_name()
 
     staging = output_dir / "dmg" / f"{package_name}_{version}"
     if staging.exists():
@@ -546,11 +637,12 @@ def _build_dmg(app_dir: Path, output_dir: Path) -> Path:
     _run_tool(["codesign", "--force", "--deep", "--sign", "-", str(bundle)], "переподпись бандла (codesign)")
 
     (staging / "Applications").symlink_to("/Applications")
-    (staging / "Первый запуск.txt").write_text(FIRST_LAUNCH_NOTE.format(name=display_name), encoding="utf-8")
+    note_name, note_text = FIRST_LAUNCH_NOTES.get(_language().lower(), FIRST_LAUNCH_NOTES["english"])
+    (staging / note_name).write_text(note_text.format(name=display_name), encoding="utf-8")
 
-    dmg_path = output_dir / f"{package_name}_{version}_{platform.machine()}.dmg"
-    if dmg_path.exists():
-        dmg_path.unlink()
+    package_path = dmg_path(output_dir)
+    if package_path.exists():
+        package_path.unlink()
     _run_tool(
         [
             "hdiutil",
@@ -562,12 +654,12 @@ def _build_dmg(app_dir: Path, output_dir: Path) -> Path:
             "-ov",
             "-format",
             "UDZO",
-            str(dmg_path),
+            str(package_path),
         ],
         "сборка образа (hdiutil)",
     )
 
-    return dmg_path
+    return package_path
 
 
 def _run_tool(command: list[str], what: str):
@@ -608,7 +700,6 @@ def _build_windows_installer(dist_dir: Path, output_dir: Path) -> Path:
 
     iscc = _find_iscc()
     homename = str(_core.proj_conf["homename"])
-    version = str(_core.proj_conf["version"])
 
     versioned_exe = find_executable(dist_dir, homename, "exe")
     stable_exe_name = f"{homename}.exe"
@@ -630,7 +721,7 @@ def _build_windows_installer(dist_dir: Path, output_dir: Path) -> Path:
 
     run([str(iscc), str(script_path)], check=True)
 
-    return output_dir / f"{homename}_{version}_setup.exe"
+    return windows_installer_path(output_dir)
 
 
 def _version_key(text: str) -> tuple[int, ...]:
@@ -761,6 +852,21 @@ def _iss_quoted(text: str) -> str:
     return _iss_text(text).replace('"', '""')
 
 
+def _inno_language_line() -> str:
+    """строка [Languages]: файл сообщений мастера из поставки Inno Setup. Английский -
+    Default.isl, остальные - Languages\\<Язык>.isl; имя - как у файла в той папке (russian,
+    german, ukrainian...; составное - с заглавными, как в имени файла: BrazilianPortuguese)"""
+
+    language = _language()
+    if language.lower() == "english":
+        messages_file = "compiler:Default.isl"
+    else:
+        file_stem = language.capitalize() if language.islower() else language
+        messages_file = f"compiler:Languages\\{file_stem}.isl"
+
+    return f'Name: "{language.lower()}"; MessagesFile: "{messages_file}"\n'
+
+
 def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stable_exe_name: str) -> str:
     installer_conf = _core.proj_conf["installer"]
     homename = str(_core.proj_conf["homename"])
@@ -787,9 +893,8 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         for dirname in installer_conf.get("vendor_data_dirs") or []
         if Path(dirname).is_dir()
     )
-    # каждая vendor_data_dirs (например settings/ у Barriator) едет СВОЕЙ строкой
-    # под своим же именем рядом с бинарником - симметрично _copy_vendor_data() на
-    # стороне .deb выше
+    # каждая vendor_data_dirs едет СВОЕЙ строкой под своим же именем рядом с
+    # бинарником - симметрично _copy_vendor_data() на стороне .deb выше
 
     changes_associations_line, registry_section = _file_association_iss(installer_conf, homename, stable_exe_name)
 
@@ -799,7 +904,7 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         f"DefaultDirName={{autopf}}\\{vendor_org}\\{homename}\n"
         f"DefaultGroupName={display}\n"
         f"OutputDir={output_dir.resolve()}\n"
-        f"OutputBaseFilename={homename}_{version}_setup\n"
+        f"OutputBaseFilename={_windows_installer_basename()}\n"
         f"SetupIconFile={icon}\n"
         "Compression=lzma2\n"
         "SolidCompression=yes\n"
@@ -813,13 +918,7 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         # занят") - но не перезапускает автоматически, пользователь откроет
         # новую версию сам
          + changes_associations_line + "\n"
-        "[Languages]\n"
-        'Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"\n'
-        # захардкожено под текущего единственного потребителя (Barriator,
-        # русскоязычный интерфейс) - при желании вынести под ещё один ключ
-        # [tool.pyencase.installer].inno_languages, когда появится реальный
-        # проект-потребитель с другой локалью
-        "\n"
+        "[Languages]\n" + _inno_language_line() + "\n"
         "[InstallDelete]\n"
         'Type: filesandordirs; Name: "{app}"\n'
         # стереть ВЕСЬ старый каталог установки перед копированием новых файлов -
@@ -827,8 +926,9 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         # предыдущей сборки, ни устаревших vendor-данных
         "\n"
         "[Tasks]\n"
-        'Name: "desktopicon"; Description: "Создать значок на рабочем столе"; '
-        'GroupDescription: "Дополнительные значки:"\n'
+        'Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"\n'
+        # стандартные сообщения Inno Setup - переведены в каждом его файле языка, поэтому
+        # галочка говорит на языке мастера (см. _inno_language_line)
         "\n"
         "[Files]\n"
         f'Source: "{dist_dir}\\{versioned_exe_name}"; DestDir: "{{app}}"; '

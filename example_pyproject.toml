@@ -4,7 +4,7 @@
 # (стандартные PEP 621 поля - то, что понимают pip/uv/любой build-backend) и из
 # [tool.pyencase] (всё специфичное для самого pyencase - конвертация .ui, сборка
 # Nuitka'й и т.п., не имеет отношения к стандартной схеме pyproject.toml). См.
-# proj_conf_init() в __main__.py - обе таблицы расплющиваются в один plain-словарь
+# proj_conf_init() в _core.py - обе таблицы расплющиваются в один plain-словарь
 # proj_conf, так что например [tool.pyencase] icon = "..." читается как
 # proj_conf["icon"], а [project] name = "..." - как proj_conf["modname"].
 
@@ -23,14 +23,14 @@ requires-python = ">=3.11"
 authors = [
     { name = "Имя Фамилия (@telegram)", email = "mail@example.com" },
     # можно несколько - pyencase сам соберёт из них текст для "об авторе"/QR
-    # (см. _author_bio_from_project) - отдельного поля под это в [tool.pyencase]
-    # НЕТ и не нужно, дублировать имя/почту в двух местах незачем
+    # (см. _author_bio_from_project) и копирайт собранного файла - отдельного поля
+    # под это в [tool.pyencase] НЕТ и не нужно, дублировать имя/почту незачем
 ]
 
 dependencies = [
-    # обычные зависимости проекта - pyencase умеет ставить/обновлять их через
-    # `python -m tools.pyencase upgrade` (см. pip_install_project - обычный
-    # `pip install -e .[extras]`, ничего специального)
+    # обычные зависимости проекта - pyencase ставит их в .venv по uv.lock (поднять
+    # версии - `python -m tools.pyencase upgrade`). По ним же выбираются плагины
+    # Nuitka - см. plugins в [tool.pyencase.nuitka]
 ]
 
 [project.optional-dependencies]
@@ -66,12 +66,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/myproject"]
-# если проект тоже зависит от отдельного git-сабмодуля (как barriator зависит от
-# shared) - добавьте его сюда тоже: packages = ["src/myproject", "src/shared"]
+# если проект тоже зависит от отдельного git-сабмодуля с общим кодом (например
+# src/shared) - добавьте его сюда тоже: packages = ["src/myproject", "src/shared"]
 
 [tool.uv.workspace]
 members = ["tools/pyencase"]
-# ОБЯЗАТЕЛЬНО (см. tools/pyencase/__main__.py::_uv_sync/upgrade): pyencase - это
+# ОБЯЗАТЕЛЬНО (см. _env.sync_venv и upgrade в _venv.py): pyencase - это
 # ОТДЕЛЬНЫЙ git-сабмодуль со своим pyproject.toml (свои зависимости - Nuitka/
 # PyInstaller/colorama/qrcode), но ставится editable в ТОТ ЖЕ venv, что и ваш
 # проект - без этой секции `uv sync`/`uv lock` видели бы только ОДИН из двух
@@ -98,9 +98,10 @@ members = ["tools/pyencase"]
 # src_path/icon) здесь, или все в targets, не часть тут и часть там
 
 homename = "MyProject"
-# имя корневой папки проекта (как она называется на диске/в репозитории) - НЕ то же
-# самое что [project].name: например homename="Barriator", name="barriator" -
-# используется в имени выходного файла сборки (Barriator_0.1.0.exe)
+# имя продукта на диске - НЕ то же самое что [project].name (имя python-пакета):
+# например homename="MyProject", name="myproject". Из него - имя выходного файла
+# сборки (MyProject_0.0.1.exe), папка установки и AppId установщика Windows (от них
+# зависит обновление уже установленных версий - менять осторожно)
 
 src_path = "src"
 # папка с исходниками проекта - так же это папка с файлами регистрации плагинов
@@ -146,6 +147,24 @@ icon = "design/resources/icon.ico"
 # ---- нужна только Nuitka-сборке (make/make_nuitka_debug) ----
 
 [tool.pyencase.nuitka]
+# plugins = ["pyside6"]
+# НЕОБЯЗАТЕЛЬНО - плагины Nuitka (--enable-plugins). Не задан - выбираются по
+# [project].dependencies: PySide6 -> pyside6, PyQt6 -> pyqt6 и т.п. (без своего плагина
+# Nuitka не положит в сборку Qt-плагины платформы, стили, переводы). Пустой список -
+# ни одного плагина
+#
+# lto = "yes"
+# НЕОБЯЗАТЕЛЬНО - оптимизация при линковке: "yes" (по умолчанию) - лучший код, но
+# однопоточная линковка большого проекта идёт десятки минут; "no" - сборка в разы
+# быстрее; "auto" - решает Nuitka
+#
+# product_name = "Мой Проект"
+# company_name = "MyCompany"
+# copyright = "© 2026 Имя Фамилия"
+# НЕОБЯЗАТЕЛЬНО - сведения о собранном файле (свойства exe на Windows, Info.plist на
+# macOS). По умолчанию: продукт - display_name (или homename), компания -
+# [tool.pyencase.installer].vendor_org, копирайт - "© <год сборки> <авторы из [project]>"
+#
 # windows_console_mode = "attach"
 # "disable" (по умолчанию) - чистое гуи: консоль не создаётся и не используется.
 # "attach" - если в ТОМ ЖЕ бинарнике живёт и консольный режим (например exe,
@@ -178,8 +197,8 @@ vendor_data_dirs = [
     # (конфиги/темы/шрифты/etc), которые должны поехать READ-ONLY рядом с
     # собранным бинарником (installer их не распаковывает в per-user конфиг сам -
     # это должен сделать сам проект при первом старте, читая их оттуда же, откуда
-    # их взял бы и в dev-режиме). Пример - у Barriator это ["settings"]
-    # (settings/configs/конфигурация.db, settings/themes, settings/fonts)
+    # их взял бы и в dev-режиме). Например ["settings"] - а в ней configs/,
+    # themes/, fonts/
 ]
 
 vendor_exclude = [
@@ -192,7 +211,13 @@ vendor_exclude = [
 vendor_org = "MyCompany"
 # организация-издатель: {app}\<vendor_org>\<homename> на Windows (Program Files),
 # /opt/<vendor_org>/<name> на Linux (регистр как задан здесь, не приводится к
-# нижнему) - необязательно, по умолчанию homename
+# нижнему), компания в сведениях о собранном файле - необязательно, по умолчанию homename
+
+# language = "russian"
+# НЕОБЯЗАТЕЛЬНО - язык установщика: мастер Inno Setup на Windows и памятка про первый
+# запуск в .dmg на macOS. По умолчанию "russian". Для Windows - имя файла языка из
+# поставки Inno Setup (english, german, ukrainian...; составное - как имя файла:
+# BrazilianPortuguese); памятка .dmg есть на русском и английском, другие языки - английская
 
 depends = [
     # СИСТЕМНЫЕ (apt) пакеты, добавляемые в Depends: собранного .deb - НЕ про сам
@@ -216,8 +241,8 @@ depends = [
 # НЕОБЯЗАТЕЛЬНО (оба ключа вместе) - "открыть с помощью этого приложения" для
 # файлов с таким расширением: двойной клик по такому файлу в проводнике/файловом
 # менеджере запускает приложение с путём к файлу первым аргументом (см. в самом
-# приложении - непризнанный первый argv трактуется как файл, ровно так это уже
-# сделано у Barriator, см. barriator/__main__.py::main). Именно "открыть С
+# приложении - первый аргумент командной строки, не похожий на команду, приложение
+# должно трактовать как путь к файлу). Именно "открыть С
 # ПОМОЩЬЮ", не обработчик по умолчанию - расширение вроде ".db" уже общее и
 # занятое (обычно СУБД-инструментом), pyencase не отбирает его, а только
 # добавляет приложение в список выбора (Windows: OpenWithProgids в реестре;

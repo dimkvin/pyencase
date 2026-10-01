@@ -5,8 +5,8 @@ pyencase - команды: разбор аргументов и диспетче
 (системный пакет и доставка), _submodules (git-сабмодули), _venv (обновление
 зависимостей), _ui (Qt-инструменты), _codeform (упаковка кода в один файл),
 _screenshot (скриншот offscreen-Qt), _preflight (проверка машины и doctor),
-_extras (мелочи). Общий фундамент, которым пользуются все - _core (конфигурация
-проекта, запуск процессов), _console (вывод).
+_vsix (ссылка на расширение VS Code). Общий фундамент, которым пользуются все -
+_core (конфигурация проекта, запуск процессов), _console (вывод).
 
 Сюда дело доходит уже ПОСЛЕ лончера (_bootstrap): git-сабмодули на месте, uv и
 .venv готовы, мы работаем на python из .venv. Сам лончер живёт отдельно и написан
@@ -14,11 +14,12 @@ _extras (мелочи). Общий фундамент, которым польз
 """
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
-from . import _core
+from . import _bootstrap, _core
 from ._codeform import OUTPUT_FILE, pack_code, unpack_code
-from ._compile import pack_from_nuitka, pack_from_pyinstaller_dir, pack_from_pyinstaller_onefile
+from ._compile import pack_from_nuitka, pack_from_pyinstaller
 from ._console import EXIT_RESTART, RestartRequested
 from ._core import (
     _add_venv_scripts_to_path,
@@ -27,11 +28,25 @@ from ._core import (
     set_mod_meta,
     shell,
 )
-from ._installer import deploy_dist_dir, install_package
+from ._installer import copy_package_to, deploy_dist_dir, install_package
 from ._preflight import preflight, run_doctor
 from ._submodules import sync_submodules
 from ._ui import convert_ui, run_designer
 from ._venv import upgrade
+from ._vsix import VSIX_PLATFORMS, vsix_url
+
+BUILDS_FROM_SOURCES = {
+    "make",
+    "build",
+    "make_nuitka",
+    "make_nuitka_debug",
+    "make_pyinstaller",
+    "make_pyinstaller_onefile",
+}
+"""команды, собирающие проект из исходников: перед ними один раз на команду - convert_ui.
+ui_*.py/*_rc.py - сгенерированные файлы, не под git: без свежей конвертации собранное
+приложение молча получило бы устаревший интерфейс и упало бы на старте (AttributeError).
+installer сюда не входит - он пакует уже готовую сборку"""
 
 
 ######################## ======================== MAIN ======================== ########################
@@ -132,6 +147,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="собрать системный пакет (.deb/Inno Setup .exe) из готовой Nuitka-сборки, "
         "см. [tool.pyencase.installer] в pyproject.toml",
     )
+    flash_parser = subparsers.add_parser(
+        "flash",
+        parents=[target_parent],
+        help="скопировать уже собранный пакет-установщик (.deb/.exe/.dmg) в папку - на флешку и т.п.",
+    )
+    flash_parser.add_argument("destination", type=Path, help="куда копировать (папка должна существовать)")
     subparsers.add_parser("designer", help="запустить редактор qt-шных .ui файлов")
     subparsers.add_parser(
         "doctor",
@@ -190,9 +211,42 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="куда распаковать (по умолчанию - текущая директория)",
     )
 
+    vsix_parser = subparsers.add_parser(
+        "vsix",
+        help="ссылка на скачивание расширения VS Code (.vsix) - поставить его на машине без интернета",
+    )
+    vsix_parser.add_argument("extension_id", help="издатель.имя, как в карточке расширения: ms-python.vscode-pylance")
+    vsix_parser.add_argument("version", nargs="?", default="latest", help="версия (по умолчанию latest)")
+    vsix_parser.add_argument(
+        "--platform",
+        choices=VSIX_PLATFORMS,
+        help="сборка под ОС и процессор - нужна расширениям с нативным кодом (pylance, C/C++...)",
+    )
+
     subparsers.add_parser("help", aliases=["HELP", "НЕГР"], help="вывод этой справки")
 
     return parser
+
+
+def _for_each_target(target_confs: list[dict] | None, step: Callable[[], int], *, stamp: bool = True) -> int:
+    """step() по очереди для каждой выбранной цели сборки ([[tool.pyencase.targets]], см.
+    resolve_targets): на время шага _core.proj_conf - конфигурация этой цели, stamp - сначала
+    проставить версию и видимое имя в её пакет (set_mod_meta). step возвращает код выхода;
+    первый ненулевой останавливает остальные цели и становится кодом команды"""
+
+    for target_conf in target_confs or []:
+        _core.proj_conf = target_conf
+        if stamp:
+            set_mod_meta()
+        code = step()
+        if code != 0:
+            return code
+
+    return 0
+
+
+def _exit_code(ok: bool) -> int:
+    return 0 if ok else 1
 
 
 def run_cli(argv: list[str]) -> int:
@@ -218,7 +272,7 @@ def _dispatch(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     if args.command is None:
-        # без аргументов - справка, а не угадывание действия (тот же UX, что и раньше)
+        # без аргументов - справка, а не угадывание действия
         parser.print_help()
         return 0
 
@@ -228,7 +282,10 @@ def _dispatch(argv: list[str]) -> int:
     # все остальные модули пакета, и читают её как _core.proj_conf - импортом
     # имени они получили бы копию ссылки на момент импорта, то есть пустоту
 
-    if _core.proj_conf == {}:
+    needs_project = _bootstrap.COMMAND_LEVELS.get(args.command, _bootstrap.LEVEL_NONE) != _bootstrap.LEVEL_NONE
+    # справке, скриншоту, упаковке кода, vsix проект не нужен - тот же список, по
+    # которому лончер решает, готовить ли окружение
+    if needs_project and _core.proj_conf == {}:
         shell.print(
             "Не найден файл конфигурации проекта pyproject.toml ([project]/[tool.pyencase])",
             shell.palette.BIRed,
@@ -256,95 +313,68 @@ def _dispatch(argv: list[str]) -> int:
         if code is not None:
             return code
 
+    if args.command in BUILDS_FROM_SOURCES:
+        convert_ui()
+        # один раз на всю команду, не на каждую цель: конвертация общая на проект
+
     match args.command:
         case "upgrade":
-            return 0 if upgrade() else 1
+            return _exit_code(upgrade())
 
         case "sync":
-            return 0 if sync_submodules() else 1
+            return _exit_code(sync_submodules())
 
         case "make":
-            # дефолтный залповый путь - "хочу готовый пакет, не буду разбираться,
-            # из чего он состоит": собрать nuitka'й и сразу упаковать в .deb/.exe.
-            # Раздельные шаги (build/installer) остаются для тех, кому нужно
-            # тормознуть между ними (проверить сборку до упаковки и т.п.).
-            # Окружение (git-сабмодули, uv, .venv по uv.lock) к этому моменту уже
-            # приведено в порядок лончером (_bootstrap) - но ТОЛЬКО когда чего-то
-            # не хватало или pyproject.toml/uv.lock изменились; версии пакетов он
-            # не поднимает (это делает лишь `pyencase upgrade`), так что сборка
-            # воспроизводима.
-            # convert_ui() - ДРУГОЕ дело: чистая локальная генерация .py из .ui,
-            # без сети и без риска снести тулчейн (в отличие от голого uv sync) -
-            # её уборка отсюда коммитом 55cd131 была коллатеральным ущербом заодно
-            # с уборкой опасного uv_sync, не отдельным осознанным решением, и на
-            # практике дала ровно ту тихую беду, о которой предупреждал докстринг
-            # _venv.py::upgrade() - собранное приложение молча получало
-            # УСТАРЕВШИЕ ui_*.py (например .ui обновили `mb_connect`, а собранный
-            # Launcher его не видел вовсе). Возвращена ОДИН раз на всю команду
-            # (не в цикле по target_conf) - конвертация общая на проект, не per-target
-            convert_ui()
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                set_mod_meta()
+            # залпом "хочу готовый пакет": собрать nuitka'й и сразу упаковать в
+            # .deb/.exe/.dmg. Раздельные шаги (build/installer) - для тех, кому нужно
+            # остановиться между ними. Окружение (git-сабмодули, uv, .venv по uv.lock)
+            # к этому моменту уже приведено в порядок лончером (_bootstrap); версии
+            # пакетов он не поднимает (это делает лишь `pyencase upgrade`), так что
+            # сборка воспроизводима
+            def make_step() -> int:
                 if not pack_from_nuitka():
-                    # раньше шли в install_package() и при упавшей компиляции -
-                    # тот пытался упаковать частично собранный (или вовсе
-                    # пустой) .dist, падал своей отдельной непонятной ошибкой
-                    # (Inno Setup "No files found..."), а настоящая причина
-                    # (сама Nuitka упала) терялась
                     return 1
-                result = install_package(force=force)
-                if result != 0:
-                    return result
-            return 0
+                    # упавшую сборку не упаковываем: недособранный .dist дал бы свою,
+                    # непонятную ошибку упаковщика, и настоящая причина потерялась бы
+                return install_package(force=force)
+
+            return _for_each_target(target_confs, make_step)
 
         case "build" | "make_nuitka":
-            # только компиляция - без упаковки в системный пакет (см. "make" выше
-            # и "installer" ниже). make_nuitka - прежнее имя, оставлено синонимом.
-            # Упаковки тут нет, поэтому "отправить" - сама папка сборки целиком
-            # (см. deploy_dist_dir), а не готовый .deb/.exe
-            convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                set_mod_meta()
+            # только компиляция, без упаковки (make_nuitka - прежнее имя, синоним).
+            # Пакета нет, поэтому в deploy_dir уходит сама папка сборки (deploy_dist_dir)
+            def build_step() -> int:
                 if not pack_from_nuitka():
                     return 1
                 deploy_dist_dir(force=force)
-            return 0
+                return 0
+
+            return _for_each_target(target_confs, build_step)
 
         case "make_nuitka_debug":
-            convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                set_mod_meta()
-                if not pack_from_nuitka(True):
-                    return 1
-            return 0
+            return _for_each_target(target_confs, lambda: _exit_code(pack_from_nuitka(debug=True)))
 
         case "make_pyinstaller":
-            convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                set_mod_meta()
-                pack_from_pyinstaller_dir()
+            return _for_each_target(target_confs, lambda: _exit_code(pack_from_pyinstaller(onefile=False)))
 
         case "make_pyinstaller_onefile":
-            convert_ui()  # см. комментарий у "make" выше про 55cd131
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                set_mod_meta()
-                pack_from_pyinstaller_onefile()
+            return _for_each_target(target_confs, lambda: _exit_code(pack_from_pyinstaller(onefile=True)))
 
         case "convert_ui":
             convert_ui()
 
         case "installer":
-            for target_conf in target_confs or []:
-                _core.proj_conf = target_conf
-                result = install_package(force=force)
-                if result != 0:
-                    return result
-            return 0
+            return _for_each_target(target_confs, lambda: install_package(force=force), stamp=False)
+
+        case "flash":
+            return _for_each_target(target_confs, lambda: copy_package_to(args.destination), stamp=False)
+
+        case "vsix":
+            try:
+                print(vsix_url(args.extension_id, args.version, args.platform))
+            except ValueError as exc:
+                shell.print(str(exc), shell.palette.BIRed, shell.fillers.warning)
+                return 1
 
         case "designer":
             run_designer()

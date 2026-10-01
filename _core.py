@@ -64,10 +64,7 @@ def proj_conf_init():
     if not proj_conf:
         # ещё не читали (или прошлое чтение не нашло pyproject.toml - см. ниже,
         # там proj_conf остаётся пустым): успешно прочитанная конфигурация
-        # пустой не бывает, так что пустота и есть признак "надо читать".
-        # РАНЬШЕ признаком было "имени proj_conf нет в globals() вовсе" -
-        # держалось на том, что модуль объявлял его голой аннотацией без
-        # значения; теперь у него честный пустой дефолт (см. его докстринг)
+        # пустой не бывает, так что пустота и есть признак "надо читать"
 
         name_file = "pyproject.toml"
 
@@ -105,8 +102,12 @@ def proj_conf_init():
                 "modname": project.get("name"),
                 "version": project.get("version"),
                 "description": project.get("description", ""),
+                "dependencies": project.get("dependencies", []),
+                # по ним выбираются плагины Nuitka (см. _compile.nuitka_plugins)
                 **pyencase_conf,
                 "author_bio": _author_bio_from_project(project),
+                "author_names": [author["name"] for author in project.get("authors", []) if author.get("name")],
+                # для копирайта в сведениях о собранном файле (см. _compile.nuitka_version_info)
                 "author_src": project.get("urls", {}).get("Author"),
                 "project_dir": str(file_toml.parent),
             }

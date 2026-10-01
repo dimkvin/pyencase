@@ -43,8 +43,8 @@ packages = ["pyencase"]
 package-dir = { pyencase = "." }
 
 [tool.ruff]
-# те же правила, что у проекта, который подключает pyencase (Barriator) - но свои,
-# чтобы pyencase проверялся одинаково и сам по себе
+# свои правила линтера, чтобы pyencase проверялся одинаково и сам по себе, и внутри
+# любого проекта, который его подключает
 line-length = 120
 target-version = "py311"
 

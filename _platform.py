@@ -57,6 +57,10 @@ class BuildPlatform:
         "собрать системный пакет-установщик из готовой сборки - путь к нему"
         raise NotImplementedError(f"автоматической упаковки для {self.title} нет")
 
+    def package_path(self, output_dir: Path) -> Path:
+        "где лежит (или ляжет) пакет-установщик, который собирает build_installer"
+        raise NotImplementedError(f"автоматической упаковки для {self.title} нет")
+
     # --- проверка машины перед сборкой (см. _preflight)
 
     def check_compiler(self):
@@ -96,6 +100,11 @@ class LinuxPlatform(BuildPlatform):
         from ._installer import _build_deb
 
         return _build_deb(dist_dir, output_dir)
+
+    def package_path(self, output_dir: Path) -> Path:
+        from ._installer import deb_path
+
+        return deb_path(output_dir)
 
     def check_relinker(self):
         from ._preflight import Item
@@ -142,6 +151,11 @@ class WindowsPlatform(BuildPlatform):
         from ._installer import _build_windows_installer
 
         return _build_windows_installer(dist_dir, output_dir)
+
+    def package_path(self, output_dir: Path) -> Path:
+        from ._installer import windows_installer_path
+
+        return windows_installer_path(output_dir)
 
     def check_compiler(self):
         from ._preflight import Item
@@ -194,6 +208,11 @@ class MacPlatform(BuildPlatform):
         from ._installer import _build_dmg
 
         return _build_dmg(dist_dir, output_dir)
+
+    def package_path(self, output_dir: Path) -> Path:
+        from ._installer import dmg_path
+
+        return dmg_path(output_dir)
 
     def check_compiler(self):
         item = super().check_compiler()

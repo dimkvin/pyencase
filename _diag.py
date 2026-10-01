@@ -288,16 +288,16 @@ def network_hints(tags: List[str], *, tool: str = "") -> List[str]:
         )
         if tool == "git":
             hints.append(
-                "Только для внутреннего git-сервера с самоподписанным сертификатом (как в Makefile "
-                "этого проекта): git -c http.sslVerify=false submodule update --init --recursive "
-                "(или make sync) - осознанно отключает проверку, для чужих серверов так не делать"
+                "Только для своего внутреннего git-сервера с самоподписанным сертификатом: "
+                "git -c http.sslVerify=false submodule update --init --recursive - "
+                "осознанно отключает проверку, для чужих серверов так не делать"
             )
     if "dns" in tags:
         hints.append("Не находится адрес сервера (DNS): проверь интернет/VPN и что имя хоста написано верно")
     if "timeout" in tags or "refused" in tags or "network" in tags:
         hints.append(
-            "Сервер не отвечает: проверь интернет/VPN (для внутренних серверов git.valcom.ru - "
-            "корпоративная сеть), прокси (переменные HTTPS_PROXY/HTTP_PROXY) и что порт не закрыт файрволом"
+            "Сервер не отвечает: проверь интернет/VPN (внутренний git-сервер компании обычно виден "
+            "только из её сети), прокси (переменные HTTPS_PROXY/HTTP_PROXY) и что порт не закрыт файрволом"
         )
     if "auth" in tags:
         hints.append(
