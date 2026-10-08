@@ -70,6 +70,7 @@ COMMAND_LEVELS = {
     "flash": LEVEL_ENV,
     "designer": LEVEL_ENV,
     "doctor": LEVEL_ENV,
+    "scene": LEVEL_ENV,
 }
 """какому уровню подготовки соответствует каждая команда (по имени, включая синонимы).
 Незнакомая команда - LEVEL_NONE: пусть argparse внутри _cli сам скажет, что такой нет.

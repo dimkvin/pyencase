@@ -4,8 +4,10 @@ pyencase - команды: разбор аргументов и диспетче
 Сами команды живут в соседних модулях по смыслу - _compile (сборка), _installer
 (системный пакет и доставка), _submodules (git-сабмодули), _venv (обновление
 зависимостей), _ui (Qt-инструменты), _codeform (упаковка кода в один файл),
-_screenshot (скриншот offscreen-Qt), _preflight (проверка машины и doctor),
-_vsix (ссылка на расширение VS Code). Общий фундамент, которым пользуются все -
+_preflight (проверка машины и doctor), _vsix (ссылка на расширение VS Code). Отдельный
+раздел - "ПО для ИИ" (AI_TOOLS): инструменты, которыми Claude Code смотрит на проект сам,
+- _screenshot (снимок окон готового скрипта) и _scene (сценарий окон: шаги, снимки,
+описание окна). Общий фундамент, которым пользуются все -
 _core (конфигурация проекта, запуск процессов), _console (вывод).
 
 Сюда дело доходит уже ПОСЛЕ лончера (_bootstrap): git-сабмодули на месте, uv и
@@ -14,6 +16,8 @@ _core (конфигурация проекта, запуск процессов)
 """
 
 import argparse
+import shutil
+import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
@@ -47,6 +51,16 @@ BUILDS_FROM_SOURCES = {
 ui_*.py/*_rc.py - сгенерированные файлы, не под git: без свежей конвертации собранное
 приложение молча получило бы устаревший интерфейс и упало бы на старте (AttributeError).
 installer сюда не входит - он пакует уже готовую сборку"""
+
+AI_TOOLS = {
+    "screenshot": "снять окна готового Qt-скрипта в PNG без дисплея (offscreen) - запускает как есть, "
+    "снимает через --wait-ms; свой проект или чужой, годится и по SSH без монитора",
+    "scene": "сценарий окон: файл хоста с run(stage) строит окна, щёлкает, ждёт; снимки каждого "
+    "состояния в PNG и описание окна строкой; без дисплея или --live на настоящем",
+}
+"""раздел справки "ПО для ИИ" - инструменты, которыми Claude Code смотрит на проект сам
+(решение пользователя: многоцелевые инструменты для себя - сюда). Своим разделом под общим
+списком команд: subparser без help= в общий список не попадает, описание - отсюда"""
 
 
 ######################## ======================== MAIN ======================== ########################
@@ -99,12 +113,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         f"  - если подключён сабмодулем внутри проекта (более общий случай){shell.palette.NC}"
     )
 
+    columns = shutil.get_terminal_size().columns - 2
+    ai_section = "ПО для ИИ (инструменты, которыми Claude Code смотрит на проект сам):\n" + "\n".join(
+        textwrap.fill(text, columns, initial_indent=f"    {name:<20}", subsequent_indent=" " * 24)
+        for name, text in AI_TOOLS.items()
+    )
+    # колонки - как у общего списка команд выше (argparse: отступ 4, описание с 24-й)
+
     parser = argparse.ArgumentParser(
         prog="pyencase",
         description=usage_note,
+        epilog=ai_section,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", metavar="команда", title="команды")
     deploy_parent = _deploy_confirm_parent()
     target_parent = _target_parent()
 
@@ -160,11 +182,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "dpkg-deb, сеть) и что именно ставить, если чего-то нет - ничего не меняет",
     )
 
-    screenshot_parser = subparsers.add_parser(
-        "screenshot",
-        help="сграбить окна offscreen-Qt-скрипта в PNG без живого дисплея (см. _screenshot.py) - "
-        "свой проект или чужой, годится и по SSH без монитора",
-    )
+    screenshot_parser = subparsers.add_parser("screenshot", description=AI_TOOLS["screenshot"])
     screenshot_parser.add_argument("target", help="путь к запускаемому .py скрипту (сам поднимает QApplication)")
     screenshot_parser.add_argument(
         "output",
@@ -178,6 +196,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=500,
         help="сколько ждать (мс) после старта event loop цели перед захватом (по умолчанию 500)",
     )
+
+    from ._scene import add_arguments as add_scene_arguments
+
+    add_scene_arguments(subparsers.add_parser("scene", description=AI_TOOLS["scene"]))
 
     pack_code_parser = subparsers.add_parser("pack_code", help="упаковать весь код в 1 файл для удобной пересылки")
     pack_code_parser.add_argument(
@@ -387,6 +409,11 @@ def _dispatch(argv: list[str]) -> int:
             from ._screenshot import main as screenshot_main
 
             return screenshot_main([args.target, args.output, str(args.wait_ms)])
+
+        case "scene":
+            from ._scene import run_scene
+
+            return run_scene(args.scenario, out_dir=args.out, live=args.live, args=args.scene_args)
 
         case "pack_code":
             pack_code(args.src_dir, args.dump_file)
