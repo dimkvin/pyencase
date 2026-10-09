@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from subprocess import run
 
@@ -395,12 +396,13 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     bin_dir.mkdir(parents=True)
     (bin_dir / package_name).symlink_to(f"/opt/{vendor_org}/{package_name}/{stable_exe_name}")
 
-    mime_type = _file_association_mime_type(package_name)
-    _write_desktop_entry(staging, package_name, _core.display_name(), icon_path, vendor_org, mime_type)
+    associations = file_associations()
+    mime_types = [_mime_type(package_name, association) for association in associations]
+    _write_desktop_entry(staging, package_name, _core.display_name(), icon_path, vendor_org, mime_types)
 
-    needs_mime_hooks = mime_type is not None
-    if mime_type is not None:
-        _write_mime_package_xml(staging, package_name, mime_type)
+    needs_mime_hooks = bool(associations)
+    if associations:
+        _write_mime_package_xml(staging, package_name, associations)
 
     debian_dir = staging / "DEBIAN"
     debian_dir.mkdir()
@@ -414,21 +416,45 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     return package_path
 
 
-def _file_association_mime_type(package_name: str) -> str | None:
-    """MIME-тип файлов, которые открывает это приложение - производный от
-    [tool.pyencase.installer].file_extension (например пакет my-app и ".db" -> "application/
-    x-my-app-db"), None, если ключ не задан вовсе (тогда никакой ассоциации). СВОЙ, не
-    переиспользующий чужой существующий MIME-тип (для
-    ".db" это была бы application/vnd.sqlite3) - тот уже занят системным
-    glob'ом, отдельный тип просто добавляет ЭТО приложение в список "Открыть с
-    помощью", не отбирая обработчик по умолчанию (тот же принцип, что и у
-    OpenWithProgids в Windows-инсталляторе, см. _iss_script)"""
+@dataclass(frozen=True)
+class FileAssociation:
+    """файлы, которые открывает приложение (запуск с путём к файлу первым аргументом) -
+    запись [tool.pyencase.installer].file_associations"""
 
-    file_extension = _core.proj_conf["installer"].get("file_extension")
-    if not file_extension:
-        return None
+    extension: str
+    "расширение с точкой: .vcbl"
+    name: str
+    "название типа файла для людей (Windows - в списке программ, Linux - описание MIME-типа)"
+    default: bool
+    """True - приложение открывает такой файл двойным щелчком (обработчик по умолчанию):
+    для своего расширения, которое больше никто не открывает. False - только "Открыть с
+    помощью": расширение общее и занятое (.db - обычно СУБД-инструментом), отбирать его
+    не наше дело"""
 
-    return f"application/x-{package_name.lower()}-{file_extension.lstrip('.').lower()}"
+
+def file_associations() -> list[FileAssociation]:
+    "ассоциации проекта (см. FileAssociation), без них - пустой список"
+
+    entries = _core.proj_conf["installer"].get("file_associations") or []
+    return [
+        FileAssociation(
+            extension=entry["extension"],
+            name=entry.get("name") or _core.display_name(),
+            default=bool(entry.get("default", False)),
+        )
+        for entry in entries
+    ]
+
+
+def _mime_type(package_name: str, association: FileAssociation) -> str:
+    """MIME-тип файлов ассоциации - свой, производный от пакета и расширения (my-app и
+    ".db" -> "application/x-my-app-db"), не переиспользующий чужой существующий (для ".db"
+    это была бы application/vnd.sqlite3): тот уже занят системным glob'ом, свой тип
+    просто добавляет это приложение в список "Открыть с помощью", не отбирая обработчик
+    по умолчанию. У своего расширения тип и так ничей - приложение, объявившее его
+    единственным, и открывает его двойным щелчком"""
+
+    return f"application/x-{package_name.lower()}-{association.extension.lstrip('.').lower()}"
 
 
 def _copy_deb_icon(install_dir: Path) -> Path:
@@ -444,7 +470,7 @@ def _write_desktop_entry(
     visible_name: str,
     icon_path: Path,
     vendor_org: str,
-    mime_type: str | None = None,
+    mime_types: list[str] | None = None,
 ):
     """пункт меню приложений (.desktop). visible_name - _core.display_name(): то, что видит
     пользователь в меню; имя файла/Exec остаются от package_name (от них зависят обновление и запуск)"""
@@ -456,9 +482,9 @@ def _write_desktop_entry(
 
     # %f - путь к файлу, которым запустили (двойной клик/"Открыть с помощью") -
     # без него файловый менеджер звал бы Exec БЕЗ аргумента вовсе, тем же путём,
-    # что и голый запуск из меню; см. _file_association_mime_type/MimeType= ниже
-    exec_line = f"Exec=/usr/bin/{package_name} %f\n" if mime_type else f"Exec=/usr/bin/{package_name}\n"
-    mime_line = f"MimeType={mime_type};\n" if mime_type else ""
+    # что и голый запуск из меню; см. _mime_type/MimeType= ниже
+    exec_line = f"Exec=/usr/bin/{package_name} %f\n" if mime_types else f"Exec=/usr/bin/{package_name}\n"
+    mime_line = "MimeType=" + "".join(f"{mime_type};" for mime_type in mime_types) + "\n" if mime_types else ""
 
     content = (
         "[Desktop Entry]\n"
@@ -471,28 +497,25 @@ def _write_desktop_entry(
     (apps_dir / f"{package_name}.desktop").write_text(content, encoding="utf-8")
 
 
-def _write_mime_package_xml(staging: Path, package_name: str, mime_type: str):
-    """shared-mime-info XML (/usr/share/mime/packages/<пакет>.xml) - объявляет
-    свой MIME-тип (см. _file_association_mime_type) и его glob (*<file_extension>).
-    Добавляет ТИП в систему - не переопределяет вес/приоритет уже
-    существующего типа с тем же glob'ом (см. её докстринг про application/
-    vnd.sqlite3 у ".db") - на practике это значит "приложение теперь можно
-    выбрать в Открыть с помощью", не "стало обработчиком по умолчанию" """
+def _write_mime_package_xml(staging: Path, package_name: str, associations: list[FileAssociation]):
+    """shared-mime-info XML (/usr/share/mime/packages/<пакет>.xml) - объявляет свои
+    MIME-типы ассоциаций (см. _mime_type) и их glob (*<расширение>). Добавляет ТИП в
+    систему - не переопределяет вес/приоритет уже существующего типа с тем же glob'ом (см.
+    _mime_type про application/vnd.sqlite3 у ".db")"""
 
     mime_dir = staging / "usr" / "share" / "mime" / "packages"
     mime_dir.mkdir(parents=True)
 
-    file_extension = _core.proj_conf["installer"]["file_extension"]
-    file_type_name = _core.proj_conf["installer"].get("file_type_name") or _core.display_name()
-
+    types = "".join(
+        f'  <mime-type type="{_mime_type(package_name, association)}">\n'
+        f"    <comment>{html.escape(association.name)}</comment>\n"
+        f'    <glob pattern="*{association.extension}"/>\n'
+        "  </mime-type>\n"
+        for association in associations
+    )
     content = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
-        f'  <mime-type type="{mime_type}">\n'
-        f"    <comment>{html.escape(str(file_type_name))}</comment>\n"
-        f'    <glob pattern="*{file_extension}"/>\n'
-        "  </mime-type>\n"
-        "</mime-info>\n"
+        '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n' + types + "</mime-info>\n"
     )
     (mime_dir / f"{package_name}.xml").write_text(content, encoding="utf-8")
 
@@ -896,7 +919,7 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
     # каждая vendor_data_dirs едет СВОЕЙ строкой под своим же именем рядом с
     # бинарником - симметрично _copy_vendor_data() на стороне .deb выше
 
-    changes_associations_line, registry_section = _file_association_iss(installer_conf, homename, stable_exe_name)
+    changes_associations_line, registry_section = _file_association_iss(homename, stable_exe_name)
 
     return (
         "[Setup]\n" + app_id_line + f"AppName={display}\n"
@@ -942,35 +965,37 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
     )
 
 
-def _file_association_iss(installer_conf: dict, homename: str, stable_exe_name: str) -> tuple[str, str]:
-    """(строка "ChangesAssociations=yes" для [Setup], секция [Registry]) - оба
-    пустые, если [tool.pyencase.installer].file_extension не задан (см. её
-    докстринг у _file_association_mime_type - тот же ключ, общий на обе
-    платформы). ProgID - "Открыть с помощью" (OpenWithProgids), НЕ обработчик по
-    умолчанию: ".db" (типичный пример) уже общее, занятое расширение - отбирать
-    его у уже установленного обработчика (обычно СУБД-инструмента) не наше дело,
-    просто добавляем это приложение в список выбора. HKA - "auto" root (HKLM при
-    установке для всех пользователей, HKCU иначе) - тот же режим, что и у
-    DefaultDirName={autopf} выше, чтобы ветка реестра совпадала с реальными
+def _file_association_iss(homename: str, stable_exe_name: str) -> tuple[str, str]:
+    """(строка "ChangesAssociations=yes" для [Setup], секция [Registry]) - обе пустые без
+    ассоциаций (см. file_associations). У каждой - свой ProgID (название, значок, команда
+    открытия) в "Открыть с помощью" (OpenWithProgids); у default - ещё и обработчик по
+    умолчанию (ProgID значением самого расширения): двойной щелчок открывает приложением.
+    HKA - "auto" root (HKLM при установке для всех пользователей, HKCU иначе) - тот же
+    режим, что и у DefaultDirName={autopf}, чтобы ветка реестра совпадала с реальными
     правами установки"""
 
-    file_extension = installer_conf.get("file_extension")
-    if not file_extension:
+    associations = file_associations()
+    if not associations:
         return "", ""
 
-    file_type_name = installer_conf.get("file_type_name") or _core.display_name()
-    progid = homename.replace(" ", "") + file_extension.replace(".", "_")
-
-    registry_section = (
-        "\n[Registry]\n"
-        f'Root: HKA; Subkey: "Software\\Classes\\{file_extension}\\OpenWithProgids"; '
-        f'ValueType: string; ValueName: "{progid}"; ValueData: ""; Flags: uninsdeletevalue\n'
-        f'Root: HKA; Subkey: "Software\\Classes\\{progid}"; ValueType: string; '
-        f'ValueName: ""; ValueData: "{file_type_name}"; Flags: uninsdeletekey\n'
-        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\DefaultIcon"; ValueType: string; '
-        f'ValueName: ""; ValueData: "{{app}}\\{stable_exe_name},0"\n'
-        f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\shell\\open\\command"; ValueType: string; '
-        f'ValueName: ""; ValueData: """{{app}}\\{stable_exe_name}"" ""%1"""\n'
-    )
+    registry_section = "\n[Registry]\n"
+    for association in associations:
+        extension = association.extension
+        progid = homename.replace(" ", "") + extension.replace(".", "_")
+        registry_section += (
+            f'Root: HKA; Subkey: "Software\\Classes\\{extension}\\OpenWithProgids"; '
+            f'ValueType: string; ValueName: "{progid}"; ValueData: ""; Flags: uninsdeletevalue\n'
+            f'Root: HKA; Subkey: "Software\\Classes\\{progid}"; ValueType: string; '
+            f'ValueName: ""; ValueData: "{_iss_quoted(association.name)}"; Flags: uninsdeletekey\n'
+            f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\DefaultIcon"; ValueType: string; '
+            f'ValueName: ""; ValueData: "{{app}}\\{stable_exe_name},0"\n'
+            f'Root: HKA; Subkey: "Software\\Classes\\{progid}\\shell\\open\\command"; ValueType: string; '
+            f'ValueName: ""; ValueData: """{{app}}\\{stable_exe_name}"" ""%1"""\n'
+        )
+        if association.default:
+            registry_section += (
+                f'Root: HKA; Subkey: "Software\\Classes\\{extension}"; ValueType: string; '
+                f'ValueName: ""; ValueData: "{progid}"; Flags: uninsdeletevalue\n'
+            )
 
     return "ChangesAssociations=yes\n", registry_section
