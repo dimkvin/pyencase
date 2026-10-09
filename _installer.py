@@ -407,8 +407,11 @@ def _build_deb(dist_dir: Path, output_dir: Path) -> Path:
     debian_dir = staging / "DEBIAN"
     debian_dir.mkdir()
     (debian_dir / "control").write_text(_control_file(package_name, version, arch), encoding="utf-8")
-    if needs_mime_hooks:
-        _write_maintainer_scripts(debian_dir)
+    data = user_data()
+    if data is not None:
+        (debian_dir / "templates").write_text(_user_data_templates(package_name, data), encoding="utf-8")
+    if needs_mime_hooks or data is not None:
+        _write_maintainer_scripts(debian_dir, package_name, data)
 
     package_path = deb_path(output_dir)
     _run_dpkg_deb(staging, package_path)
@@ -520,9 +523,7 @@ def _write_mime_package_xml(staging: Path, package_name: str, associations: list
     (mime_dir / f"{package_name}.xml").write_text(content, encoding="utf-8")
 
 
-_MAINTAINER_SCRIPT = """#!/bin/sh
-set -e
-
+_CACHE_UPDATE = """
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || true
 fi
@@ -531,21 +532,204 @@ if command -v update-mime-database >/dev/null 2>&1; then
     update-mime-database /usr/share/mime || true
 fi
 """
-"""postinst/postrm - ОДИН и тот же скрипт годится для обоих: и после установки, и
-после удаления пакета нужно одно и то же - перестроить кэши desktop-database/
-mime-database под текущий (уже изменившийся) набор .desktop/mime-XML файлов.
-`|| true` - не валить установку/удаление пакета целиком, если эти утилиты
-(shared-mime-info/desktop-file-utils) на голой системе не стоят вовсе - тогда
+"""часть и postinst, и postrm: и после установки, и после удаления пакета нужно одно и то
+же - перестроить кэши desktop-database/mime-database под текущий (уже изменившийся) набор
+.desktop/mime-XML файлов. `|| true` - не валить установку/удаление пакета целиком, если
+эти утилиты (shared-mime-info/desktop-file-utils) на голой системе не стоят вовсе - тогда
 ассоциация просто не подхватится сама, не более того"""
 
+_DEBCONF = "${DEBCONF_CONFMODULE:-/usr/share/debconf/confmodule}"
+"""debconf скриптов пакета (DEBCONF_CONFMODULE - подменить в проверках, где настоящий debconf
+не нужен). Подключается в самом начале: при подключении скрипт перезапускается под
+фронтендом debconf и выполняется заново с начала"""
 
-def _write_maintainer_scripts(debian_dir: Path):
-    "postinst/postrm - см. _MAINTAINER_SCRIPT. dpkg-deb требует их исполняемыми (0755)"
 
-    for name in ("postinst", "postrm"):
+def _write_maintainer_scripts(debian_dir: Path, package_name: str, data: "UserData | None"):
+    """postinst/postrm (dpkg-deb требует их исполняемыми, 0755): кэши ассоциаций (см.
+    _CACHE_UPDATE) и, если задано user_data, данные пользователей при удалении (см.
+    _user_data_postrm). postinst с user_data подключает debconf - так тот узнаёт вопрос
+    пакета (DEBIAN/templates) ещё при установке"""
+
+    postinst = "#!/bin/sh\nset -e\n"
+    postrm = "#!/bin/sh\nset -e\n"
+    if data is not None:
+        postinst += f'\nif [ -e "{_DEBCONF}" ]; then\n    . "{_DEBCONF}"\nfi\n'
+        postrm += _user_data_postrm(package_name, data)
+    postinst += _CACHE_UPDATE
+    postrm += _CACHE_UPDATE
+
+    for name, content in (("postinst", postinst), ("postrm", postrm)):
         script_path = debian_dir / name
-        script_path.write_text(_MAINTAINER_SCRIPT, encoding="utf-8")
+        script_path.write_text(content, encoding="utf-8")
         script_path.chmod(0o755)
+
+
+######################## ======================== данные пользователя при удалении ======================== ########################
+
+
+@dataclass(frozen=True)
+class UserData:
+    """что приложение хранит у пользователя - по именам Qt-приложения
+    (QCoreApplication.setOrganizationName/setApplicationName): папки QStandardPaths
+    (AppConfigLocation, AppDataLocation, кэш) и QSettings по умолчанию -
+    [tool.pyencase.installer].user_data = { organization = ..., application = ... }"""
+
+    organization: str
+    application: str
+
+    def linux_paths(self) -> list[str]:
+        "пути от домашней папки пользователя, как их раскладывает Qt на Linux"
+
+        org, app = self.organization, self.application
+        return [f".config/{org}/{app}", f".config/{org}/{app}.conf", f".local/share/{org}/{app}", f".cache/{org}/{app}"]
+
+    def linux_parents(self) -> list[str]:
+        "папки организации - убрать, если опустели"
+
+        return [f".config/{self.organization}", f".local/share/{self.organization}", f".cache/{self.organization}"]
+
+
+def user_data() -> UserData | None:
+    "данные пользователя приложения (см. UserData), None - установщик их не трогает"
+
+    entry = _core.proj_conf["installer"].get("user_data")
+    if not entry:
+        return None
+    return UserData(organization=str(entry["organization"]), application=str(entry["application"]))
+
+
+_USER_DATA_QUESTION = {
+    "russian": (
+        "Удалить также настройки и данные программы?",
+        "Всё, что программа хранит у пользователя: настройки, свои и доставленные "
+        "конфигурации, картотеку устройств, журнал.",
+    ),
+    "english": (
+        "Also remove the program settings and data?",
+        "Everything the program keeps for the user: settings, own and delivered "
+        "configurations, the device list, the log.",
+    ),
+}
+"вопрос при удалении: (вопрос, пояснение) по языку установщика (см. _language)"
+
+
+def _user_data_question(language: str | None = None) -> tuple[str, str]:
+    return _USER_DATA_QUESTION.get((language or _language()).lower(), _USER_DATA_QUESTION["english"])
+
+
+def _user_data_templates(package_name: str, data: UserData) -> str:
+    """DEBIAN/templates - вопрос debconf "удалить и данные" (boolean, по умолчанию нет):
+    английский - основной, русский - Description-ru.UTF-8. Пути - для всех пользователей"""
+
+    paths = ", ".join(f"~/{path}" for path in data.linux_paths())
+    question_en, detail_en = _USER_DATA_QUESTION["english"]
+    question_ru, detail_ru = _USER_DATA_QUESTION["russian"]
+    return (
+        f"Template: {package_name}/remove-user-data\n"
+        "Type: boolean\n"
+        "Default: false\n"
+        f"Description: {question_en}\n"
+        f" {detail_en} For every user: {paths}\n"
+        f"Description-ru.UTF-8: {question_ru}\n"
+        f" {detail_ru} У всех пользователей: {paths}\n"
+    )
+
+
+def _user_data_removal_sh(data: UserData) -> str:
+    """кусок sh: убрать данные (см. UserData.linux_paths) у всех пользователей - людей
+    (uid от 1000) и root, у кого есть домашняя папка; опустевшие папки организации - тоже"""
+
+    removals = " ".join(f'"$home/{path}"' for path in data.linux_paths())
+    parents = " ".join(f'"$home/{path}"' for path in data.linux_parents())
+    return (
+        "getent passwd | while IFS=: read -r _name _password uid _gid _gecos home _shell; do\n"
+        "    case \"$uid\" in ''|*[!0-9]*) continue ;; esac\n"
+        '    if [ "$uid" -lt 1000 ] && [ "$uid" -ne 0 ]; then continue; fi\n'
+        '    [ -d "$home" ] || continue\n'
+        f"    rm -rf {removals}\n"
+        f"    for parent in {parents}; do\n"
+        '        rmdir "$parent" 2>/dev/null || true\n'
+        "    done\n"
+        "done\n"
+    )
+
+
+def _user_data_postrm(package_name: str, data: UserData) -> str:
+    """часть postrm: удаление пакета (apt remove) спрашивает через debconf, удалить ли и
+    данные пользователей (по умолчанию нет; без терминала, например из «Центра
+    приложений», - ответ по умолчанию); полное удаление (apt purge) убирает их без
+    вопроса и забывает ответ. Обновление (postrm upgrade) ничего не трогает. По правилам
+    Debian пакет домашние папки не трогает - здесь это осознанное решение хозяина проекта"""
+
+    template = f"{package_name}/remove-user-data"
+    return (
+        '\nif { [ "$1" = "remove" ] || [ "$1" = "purge" ]; } && [ -e "' + _DEBCONF + '" ]; then\n'
+        '    . "' + _DEBCONF + '"\n'
+        "fi\n"
+        "\nremove_user_data=\n"
+        'if [ "$1" = "remove" ] && command -v db_input >/dev/null 2>&1; then\n'
+        f"    db_input high {template} || true\n"
+        "    db_go || true\n"
+        f'    if db_get {template} && [ "$RET" = "true" ]; then\n'
+        "        remove_user_data=1\n"
+        "    fi\n"
+        "fi\n"
+        'if [ "$1" = "purge" ]; then\n'
+        "    remove_user_data=1\n"
+        "fi\n"
+        '\nif [ -n "$remove_user_data" ]; then\n'
+        + "".join("    " + line + "\n" for line in _user_data_removal_sh(data).splitlines())
+        + "fi\n"
+        '\nif [ "$1" = "purge" ] && command -v db_purge >/dev/null 2>&1; then\n'
+        "    db_purge || true\n"
+        "fi\n"
+    )
+
+
+def _pascal_quoted(text: str) -> str:
+    "строка Pascal в [Code] Inno: в одинарных кавычках, кавычка внутри - удвоенная"
+
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _user_data_iss() -> str:
+    """[CustomMessages] и [Code] для .iss: после удаления (не тихого) - вопрос "удалить и
+    данные" (по умолчанию нет); да - папки приложения в %LOCALAPPDATA% и %APPDATA% и ключ
+    реестра HKCU\\Software\\<организация>\\<приложение> (QSettings по умолчанию на Windows),
+    опустевшие папки и ключ организации - тоже. Обновление поверх установленной версии
+    деинсталлятор не запускает - вопроса нет. Пусто, если user_data не задано"""
+
+    data = user_data()
+    if data is None:
+        return ""
+
+    question, detail = _user_data_question()
+    org, app = data.organization, data.application
+    local = _pascal_quoted("{localappdata}\\" + org + "\\" + app)
+    roaming = _pascal_quoted("{userappdata}\\" + org + "\\" + app)
+    local_org = _pascal_quoted("{localappdata}\\" + org)
+    roaming_org = _pascal_quoted("{userappdata}\\" + org)
+    app_key = _pascal_quoted("Software\\" + org + "\\" + app)
+    org_key = _pascal_quoted("Software\\" + org)
+    return (
+        "\n[CustomMessages]\n"
+        f"RemoveUserData={_iss_text(question)}%n%n{_iss_text(detail)}\n"
+        "\n[Code]\n"
+        "procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);\n"
+        "begin\n"
+        "  if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then\n"
+        "    if MsgBox(ExpandConstant('{cm:RemoveUserData}') + #13#10#13#10 + "
+        f"ExpandConstant({local}), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then\n"
+        "    begin\n"
+        f"      DelTree(ExpandConstant({local}), True, True, True);\n"
+        f"      DelTree(ExpandConstant({roaming}), True, True, True);\n"
+        f"      RegDeleteKeyIncludingSubkeys(HKCU, {app_key});\n"
+        f"      RemoveDir(ExpandConstant({local_org}));\n"
+        f"      RemoveDir(ExpandConstant({roaming_org}));\n"
+        f"      RegDeleteKeyIfEmpty(HKCU, {org_key});\n"
+        "    end;\n"
+        "end;\n"
+    )
 
 
 def _control_file(package_name: str, version: str, arch: str) -> str:
@@ -558,6 +742,9 @@ def _control_file(package_name: str, version: str, arch: str) -> str:
     # dpkg-shlibdeps - можно уточнить точнее позже, если на совсем голой
     # системе не хватит какой-то низкоуровневой библиотеки
     depends.extend(_core.proj_conf["installer"].get("depends") or [])
+    if user_data() is not None:
+        depends.append("debconf (>= 0.5) | debconf-2.0")
+        # вопрос при удалении (см. _user_data_postrm) - через debconf
     # installer.depends - НЕ про сам собранный бинарник (тот самодостаточен
     # благодаря --standalone выше), а про системные CLI-утилиты, которые
     # приложение зовёт из PATH в рантайме (например gpioinfo/i2cdetect/lsusb -
@@ -961,7 +1148,7 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         "[Icons]\n"
         f'Name: "{{group}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"\n'
         f'Name: "{{autodesktop}}\\{_iss_quoted(_core.display_name())}"; Filename: "{{app}}\\{stable_exe_name}"; '
-        "Tasks: desktopicon\n" + registry_section
+        "Tasks: desktopicon\n" + registry_section + _user_data_iss()
     )
 
 
