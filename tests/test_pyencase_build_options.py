@@ -321,3 +321,63 @@ def test_qt_translations_go_into_the_build_where_qt_looks_for_them(conf):
     source, dest = files[0].removeprefix("--include-data-files=").split("=")
     assert Path(source).name == "qtbase_ru.qm" and Path(source).is_file()
     assert dest == "PySide6/Qt/translations/qtbase_ru.qm"
+
+
+######################## ======================== свежая сборка ======================== ########################
+
+
+def _project(tmp_path, conf):
+    "исходники проекта my_app во временной папке - то, по чему считается отпечаток"
+
+    package = tmp_path / "src" / "my_app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text('__version__ = "1.2.3"\n__last_build_datetime__ = "вчера"\n')
+    (package / "main.py").write_text("print(1)\n")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'my-app'\n")
+    conf["project_dir"] = str(tmp_path)
+    return package
+
+
+def test_fingerprint_ignores_the_build_stamp_but_not_the_sources(conf, tmp_path):
+    "штамп сборки в __init__.py переписывает каждая сборка - он отпечаток не меняет; код - меняет"
+
+    package = _project(tmp_path, conf)
+    first = _compile.build_fingerprint(["--lto=yes"])
+
+    (package / "__init__.py").write_text('__version__ = "1.2.3"\n__last_build_datetime__ = "сегодня"\n')
+    assert _compile.build_fingerprint(["--lto=yes"]) == first
+
+    (package / "main.py").write_text("print(2)\n")
+    assert _compile.build_fingerprint(["--lto=yes"]) != first
+    assert _compile.build_fingerprint(["--lto=no"]) != _compile.build_fingerprint(["--lto=yes"])
+
+
+def test_make_reuses_a_fresh_build_and_build_always_compiles(conf, tmp_path, monkeypatch):
+    """make после упавшей упаковки (не было Inno Setup) не компилирует заново, если ничего не
+    менялось; правка кода - компилирует; прерванная сборка свежей не считается"""
+
+    package = _project(tmp_path, conf)
+    compiled = []
+
+    def fake_nuitka(path, *args):
+        compiled.append(args)
+        _core._dist_dir().mkdir(parents=True, exist_ok=True)
+        return True
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", fake_nuitka)
+    monkeypatch.setattr(_compile, "nuitka_plugins", lambda: [])
+
+    assert _compile.pack_from_nuitka(reuse_fresh=True)
+    assert _compile.pack_from_nuitka(reuse_fresh=True)
+    assert len(compiled) == 1, "второй make - та же сборка, без компиляции"
+
+    assert _compile.pack_from_nuitka()
+    assert len(compiled) == 2, "build - собирает всегда"
+
+    (package / "main.py").write_text("print(3)\n")
+    assert _compile.pack_from_nuitka(reuse_fresh=True)
+    assert len(compiled) == 3, "код поменялся - собираем"
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", lambda path, *args: False)
+    assert not _compile.pack_from_nuitka()
+    assert not _compile._fingerprint_path().exists(), "упавшая сборка свежей не считается"

@@ -354,8 +354,10 @@ def _dispatch(argv: list[str]) -> int:
             # пакетов он не поднимает (это делает лишь `pyencase upgrade`), так что
             # сборка воспроизводима
             def make_step() -> int:
-                if not pack_from_nuitka():
+                if not pack_from_nuitka(reuse_fresh=True):
                     return 1
+                    # reuse_fresh: собранное прошлым запуском (упаковка тогда упала) не
+                    # компилируется заново - см. pack_from_nuitka
                     # упавшую сборку не упаковываем: недособранный .dist дал бы свою,
                     # непонятную ошибку упаковщика, и настоящая причина потерялась бы
                 return install_package(force=force)

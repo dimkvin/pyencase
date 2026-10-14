@@ -6,6 +6,7 @@ example_pyproject.toml), чем сборка на разных ОС отлича
 список опций самих инструментов: `python -m nuitka --help`, `python -m PyInstaller --help`.
 """
 
+import hashlib
 import importlib.util
 import re
 import sys
@@ -184,10 +185,62 @@ def nuitka_interpret_and_compile(path_to_py: Path | str, *args: str) -> bool:
     return _report(run_tee([*_python_tool("nuitka"), *args, str(path_to_py)]), "Nuitka")
 
 
-def pack_from_nuitka(debug: bool = False) -> bool:
+FINGERPRINT_SUFFIX = ".fingerprint"
+"""отпечаток выпускной сборки - рядом с её папкой (<имя>.dist.fingerprint), не внутри: в
+пакет ему попадать незачем"""
+
+_SKIPPED_PARTS = {"__pycache__", ".git", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
+"что в исходниках не влияет на сборку - кэши и служебные папки"
+
+
+def build_fingerprint(compile_args: list[str]) -> str:
+    """Отпечаток выпускной сборки: исходники (src_path - все файлы, кроме кэшей), pyproject.toml,
+    uv.lock и аргументы Nuitka. Совпал с отпечатком готовой сборки - собирать заново незачем
+    (см. pack_from_nuitka(reuse_fresh=True)). Строка штампа сборки в __init__.py пакета не
+    считается: её переписывает каждая сборка (set_mod_meta), и отпечаток иначе не совпадал бы
+    никогда"""
+
+    conf = _core.proj_conf
+    root = Path(str(conf.get("project_dir") or "."))
+    src = root / str(conf["src_path"])
+    stamped = src / str(conf["modname"]) / "__init__.py"
+    stamp_lines = (_core.BUILD_STAMP_NAME.encode(), _core.LEGACY_BUILD_STAMP_NAME.encode())
+
+    digest = hashlib.sha256()
+    for path in sorted(src.rglob("*")):
+        if not path.is_file() or path.suffix == ".pyc" or _SKIPPED_PARTS.intersection(path.parts):
+            continue
+        data = path.read_bytes()
+        if path == stamped:
+            data = b"".join(
+                line for line in data.splitlines(keepends=True) if not line.lstrip().startswith(stamp_lines)
+            )
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(data)
+
+    for name in ("pyproject.toml", "uv.lock"):
+        if (root / name).is_file():
+            digest.update(name.encode())
+            digest.update((root / name).read_bytes())
+
+    digest.update("\0".join(compile_args).encode())
+    return digest.hexdigest()
+
+
+def _fingerprint_path() -> Path:
+    dist = _core._dist_dir()
+    return dist.with_name(dist.name + FINGERPRINT_SUFFIX)
+
+
+def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
     """Собрать проект Nuitka'й - True при успехе. debug - отладочная сборка: один файл,
     консольный вывод без буферизации, предупреждения о подозрительном коде и подробный
-    отчёт о ходе компиляции; иначе - выпускная (--deployment)"""
+    отчёт о ходе компиляции; иначе - выпускная (--deployment).
+
+    reuse_fresh - готовая выпускная сборка с тем же отпечатком (build_fingerprint: исходники и
+    настройки не менялись) берётся как есть, без компиляции: так `make` после упавшей упаковки
+    (не было Inno Setup - поставили) сразу упаковывает уже собранное. Отпечаток пишется после
+    каждой удачной выпускной сборки и стирается перед новой"""
 
     conf = _core.proj_conf
     nuitka = conf.get("nuitka") or {}
@@ -249,4 +302,24 @@ def pack_from_nuitka(debug: bool = False) -> bool:
     compile_args.extend(build_platform.nuitka_options(conf, debug=debug))
     # иконка, режим сборки (.dist/.app), консоль - см. _platform
 
-    return nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args)
+    if debug:
+        return nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args)
+
+    fingerprint = build_fingerprint(compile_args)
+    stamp = _fingerprint_path()
+    if reuse_fresh and _core._dist_dir().is_dir() and stamp.is_file() and stamp.read_text() == fingerprint:
+        shell.print(
+            f"Сборка свежая - исходники и настройки не менялись с прошлой ({_core._dist_dir()}), "
+            "компиляцию пропускаю; собрать заново - команда build",
+            shell.palette.BIGreen,
+            shell.fillers.caption,
+        )
+        return True
+
+    stamp.unlink(missing_ok=True)
+    # до компиляции: прерванная или упавшая сборка не должна сойти за свежую
+    if not nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args):
+        return False
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(fingerprint)
+    return True
