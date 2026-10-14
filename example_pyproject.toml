@@ -180,6 +180,14 @@ nofollow_import_to = [
     # ("compiler is out of heap space in pass 2")
 ]
 
+qt_translations = [
+    # переводы самой Qt в сборку - имена каталогов из PySide6/Qt/translations без .qm,
+    # например "qtbase_ru": стандартные окна Qt (выбор файла, вопросы) и меню полей ввода.
+    # Nuitka сама кладёт их только вместе с QtWebEngine; ставить перевод приложению
+    # (QTranslator) - дело самой программы, файлы лягут в PySide6/Qt/translations рядом
+    # с исполняемым файлом
+]
+
 # ---- нужна только команде convert_ui ----
 
 [tool.pyencase.convert_ui]

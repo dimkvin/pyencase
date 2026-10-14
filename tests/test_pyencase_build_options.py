@@ -303,3 +303,21 @@ def test_dmg_first_launch_note_speaks_the_installer_language(conf, monkeypatch, 
     staging = tmp_path / "output" / "dmg" / "my-app_1.2.3"
     assert "Right-click" in (staging / "First launch.txt").read_text(encoding="utf-8")
     assert not (staging / "Первый запуск.txt").exists()
+
+
+######################## ======================== переводы Qt ======================== ########################
+
+
+def test_qt_translations_go_into_the_build_where_qt_looks_for_them(conf):
+    """[tool.pyencase.nuitka].qt_translations - каталоги переводов Qt из установленного PySide6
+    в сборку (Nuitka сама кладёт их только с QtWebEngine); нет настройки - ничего"""
+
+    assert _compile.qt_translation_files() == []
+
+    conf["nuitka"] = {"qt_translations": ["qtbase_ru", "нет_такого"]}
+    files = _compile.qt_translation_files()
+
+    assert len(files) == 1
+    source, dest = files[0].removeprefix("--include-data-files=").split("=")
+    assert Path(source).name == "qtbase_ru.qm" and Path(source).is_file()
+    assert dest == "PySide6/Qt/translations/qtbase_ru.qm"

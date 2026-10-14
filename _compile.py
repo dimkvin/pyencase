@@ -6,6 +6,7 @@ example_pyproject.toml), чем сборка на разных ОС отлича
 список опций самих инструментов: `python -m nuitka --help`, `python -m PyInstaller --help`.
 """
 
+import importlib.util
 import re
 import sys
 from datetime import date
@@ -119,6 +120,39 @@ def nuitka_plugins() -> list[str]:
     return list(dict.fromkeys(plugin for plugin in found if plugin))
 
 
+QT_TRANSLATIONS_DEST = "PySide6/Qt/translations"
+"""куда в сборке кладутся переводы Qt (qt_translations) - туда, где их ищет Qt PySide6 рядом
+с исполняемым файлом"""
+
+
+def qt_translation_files() -> list[str]:
+    """Переводы самой Qt в сборку (--include-data-files): [tool.pyencase.nuitka].qt_translations -
+    имена каталогов без .qm ("qtbase_ru"). Nuitka кладёт переводы Qt только вместе с
+    QtWebEngine - без этого стандартные окна Qt (выбор файла, вопросы) и меню полей ввода в
+    сборке всегда по-английски. Каталога нет у установленного PySide6 - сборка без него, с
+    предупреждением"""
+
+    names = (_core.proj_conf.get("nuitka") or {}).get("qt_translations") or []
+    if not names:
+        return []
+
+    spec = importlib.util.find_spec("PySide6")
+    folder = Path(next(iter(spec.submodule_search_locations or []), "")) / "Qt" / "translations" if spec else None
+
+    args = []
+    for name in names:
+        source = folder / f"{name}.qm" if folder else None
+        if source is None or not source.is_file():
+            shell.print(
+                f"перевод Qt «{name}» не найден у PySide6 - в сборку не попадёт",
+                shell.palette.BIYellow,
+                shell.fillers.warning,
+            )
+            continue
+        args.append(f"--include-data-files={source}={QT_TRANSLATIONS_DEST}/{source.name}")
+    return args
+
+
 def nuitka_version_info() -> list[str]:
     """Сведения о файле (свойства exe на Windows, Info.plist на macOS): продукт, компания,
     копирайт. Берутся из уже заданного - видимого имени (display_name), организации-издателя
@@ -179,6 +213,8 @@ def pack_from_nuitka(debug: bool = False) -> bool:
     plugins = nuitka_plugins()
     if plugins:
         compile_args.append(f"--enable-plugins={','.join(plugins)}")
+
+    compile_args.extend(qt_translation_files())
 
     for module_name in nuitka.get("nofollow_import_to") or []:
         compile_args.append(f"--nofollow-import-to={module_name}")
