@@ -201,7 +201,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
     add_scene_arguments(subparsers.add_parser("scene", description=AI_TOOLS["scene"]))
 
-    pack_code_parser = subparsers.add_parser("pack_code", help="упаковать весь код в 1 файл для удобной пересылки")
+    pack_code_parser = subparsers.add_parser("pack_code", help="упаковать проект в текстовый дамп (для ИИ: --ai)")
     pack_code_parser.add_argument(
         "src_dir",
         nargs="?",
@@ -216,8 +216,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         type=Path,
         help=f"куда (по умолчанию - {OUTPUT_FILE})",
     )
+    pack_code_parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="создать AI snapshot v1: манифест, SHA-256 и совместимый с агентом формат изменений",
+    )
 
-    unpack_code_parser = subparsers.add_parser("unpack_code", help="распаковать весь код из 1 файла")
+    unpack_code_parser = subparsers.add_parser("unpack_code", help="распаковать дамп или применить AI changeset")
     unpack_code_parser.add_argument(
         "dump_file",
         nargs="?",
@@ -230,7 +235,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         nargs="?",
         default=Path(),
         type=Path,
-        help="куда распаковать (по умолчанию - текущая директория)",
+        help="куда распаковать / к какому проекту применить (по умолчанию - текущая директория)",
+    )
+    unpack_code_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="показать операции без записи файлов",
+    )
+    unpack_code_parser.add_argument(
+        "--no-backup",
+        action="store_true",
+        help="не создавать резервные копии перезаписываемых/удаляемых файлов",
     )
 
     vsix_parser = subparsers.add_parser(
@@ -418,10 +433,15 @@ def _dispatch(argv: list[str]) -> int:
             return run_scene(args.scenario, out_dir=args.out, live=args.live, args=args.scene_args)
 
         case "pack_code":
-            pack_code(args.src_dir, args.dump_file)
+            return pack_code(args.src_dir, args.dump_file, ai=args.ai)
 
         case "unpack_code":
-            unpack_code(args.dump_file, args.dest_dir)
+            return unpack_code(
+                args.dump_file,
+                args.dest_dir,
+                dry_run=args.dry_run,
+                backup=not args.no_backup,
+            )
 
         case "help" | "HELP" | "НЕГР":
             parser.print_help()
