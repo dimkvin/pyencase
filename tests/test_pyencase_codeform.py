@@ -1,231 +1,297 @@
-"""Проверки формата дампов и безопасного применения AI changeset."""
+"""Проверки Git-снимка проекта и применения стандартных unified diff-патчей."""
 
-import re
+import subprocess
 from pathlib import Path
 
+from pyencase._cli import _build_arg_parser
 from pyencase._codeform import pack_code, unpack_code
 
 
-def _snapshot_header(dump: Path) -> tuple[str, str, dict[str, str]]:
-    text = dump.read_text(encoding="utf-8")
-    base = re.search(r"(?m)^BASE: ([0-9a-f]{64})$", text).group(1)
-    separator = re.search(r"(?m)^SEPARATOR: (.+)$", text).group(1)
-    hashes = {
-        path: file_hash
-        for path, file_hash in re.findall(
-            rf"(?m)^{re.escape(separator)}\nFILE: ([^\n]+)\nSHA256: ([0-9a-f]{{64}})$", text
-        )
-    }
-    return base, separator, hashes
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False)
 
 
-def _changeset(base: str, separator: str, operations: list[tuple[str, dict[str, str], str]]) -> str:
-    lines = ["PYENCASE CHANGESET: 1", f"BASE: {base}", f"SEPARATOR: {separator}", ""]
-    result = "\n".join(lines)
-    for operation, metadata, content in operations:
-        result += f"\n{separator}\nOP: {operation}\n"
-        for key, value in metadata.items():
-            result += f"{key}: {value}\n"
-        result += f"{separator}\n{content}"
-    return result
+def _init_repo(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(["git", "init", str(path)], capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    _git(path, "config", "user.name", "Pyencase Tests")
+    _git(path, "config", "user.email", "pyencase-tests@example.invalid")
+    return path
 
 
-def test_ai_snapshot_round_trip_preserves_trailing_newlines(tmp_path: Path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "one.py").write_bytes("print('one')\n\n".encode())
-    (project / "two.txt").write_bytes(b"no final newline")
+def test_pack_code_uses_git_files_and_gitignore(tmp_path: Path):
+    project = _init_repo(tmp_path / "project")
+    (project / ".gitignore").write_text("ignored.txt\ncache/\n", encoding="utf-8")
+    (project / "tracked.py").write_text("version = 1\n", encoding="utf-8")
+    (project / "no-final-newline.txt").write_text("last line", encoding="utf-8")
     (project / "crlf.txt").write_bytes(b"first\r\nsecond\r\n")
-    (project / "empty.txt").write_bytes(b"")
+    (project / "ignored.txt").write_text("secret\n", encoding="utf-8")
+    (project / "cache").mkdir()
+    (project / "cache" / "ignored.py").write_text("ignored = True\n", encoding="utf-8")
+    assert _git(project, "add", ".gitignore", "tracked.py").returncode == 0
+
+    # Снимок читает рабочее дерево, а не содержимое index/staging area.
+    (project / "tracked.py").write_text("version = 2\n", encoding="utf-8")
+    (project / "new.py").write_text("created = True\n", encoding="utf-8")
     dump = tmp_path / "project_dump.txt"
 
-    assert pack_code(project, dump, ai=True) == 0
+    assert pack_code(project, dump) == 0
+    text = dump.read_text(encoding="utf-8")
+    assert text.startswith("PYENCASE SNAPSHOT: 1\n")
+    assert "FILE: tracked.py\n" in text
+    assert "version = 2" in text
+    assert "last line\n" in text  # только разделитель, не содержимое файла
+    assert "FILE: new.py\n" in text
+    assert "FILE: no-final-newline.txt\nLINE_ENDING: NONE\nEOF_NEWLINE: no\n" in text
+    assert "FILE: crlf.txt\nLINE_ENDING: CRLF\nEOF_NEWLINE: yes\n" in text
+    assert "FILE: ignored.txt\n" not in text
+    assert "FILE: cache/ignored.py\n" not in text
+    assert "FILES: 5\n" in text  # .gitignore, tracked.py, two extra text files, new.py
 
-    restored = tmp_path / "restored"
-    assert unpack_code(dump, restored) == 0
-    for name in ("one.py", "two.txt", "crlf.txt", "empty.txt"):
-        assert (restored / name).read_bytes() == (project / name).read_bytes()
+
+def test_pack_code_excludes_existing_output_file(tmp_path: Path):
+    project = _init_repo(tmp_path / "project")
+    (project / "app.py").write_text("app = True\n", encoding="utf-8")
+    dump = project / "snapshot.txt"
+    dump.write_text("old snapshot\n", encoding="utf-8")
+
+    assert pack_code(project, dump) == 0
+    text = dump.read_text(encoding="utf-8")
+    assert "FILE: app.py\n" in text
+    assert "FILE: snapshot.txt\n" not in text
 
 
-def test_changeset_updates_adds_deletes_and_renames_with_backup(tmp_path: Path):
+def test_pack_code_uses_paths_relative_to_requested_subdirectory(tmp_path: Path):
+    repo = _init_repo(tmp_path / "repo")
+    (repo / "outside.py").write_text("outside = True\n", encoding="utf-8")
+    sub = repo / "subproject"
+    sub.mkdir()
+    (sub / "inside.py").write_text("inside = True\n", encoding="utf-8")
+    assert _git(repo, "add", ".").returncode == 0
+    dump = tmp_path / "snapshot.txt"
+
+    assert pack_code(sub, dump) == 0
+    text = dump.read_text(encoding="utf-8")
+    assert "FILE: inside.py\n" in text
+    assert "FILE: outside.py\n" not in text
+
+
+def test_pack_code_does_not_initialize_git_implicitly(tmp_path: Path):
+    project = tmp_path / "not-a-repo"
+    project.mkdir()
+    (project / "app.py").write_text("app = True\n", encoding="utf-8")
+
+    assert pack_code(project, tmp_path / "snapshot.txt") == 1
+    assert not (project / ".git").exists()
+
+
+def test_pack_code_rejects_non_utf8_text_file(tmp_path: Path):
+    project = _init_repo(tmp_path / "project")
+    (project / "legacy.txt").write_bytes(b"\xff\xfe")
+    assert pack_code(project, tmp_path / "snapshot.txt") == 1
+
+
+def test_unpack_code_applies_modification_addition_and_deletion(tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "update.py").write_text("old = True\n", encoding="utf-8")
+    (project / "app.py").write_text("old = True\n", encoding="utf-8")
     (project / "remove.txt").write_text("remove me\n", encoding="utf-8")
-    (project / "old_name.py").write_text("value = 7\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
-    base, separator, hashes = _snapshot_header(dump)
-
-    patch = tmp_path / "project_changes.txt"
+    patch = tmp_path / "changes.patch"
     patch.write_text(
-        _changeset(
-            base,
-            separator,
-            [
-                ("UPDATE", {"FILE": "update.py", "EXPECT": hashes["update.py"]}, "new = True\n"),
-                ("DELETE", {"FILE": "remove.txt", "EXPECT": hashes["remove.txt"]}, ""),
-                (
-                    "RENAME",
-                    {"FROM": "old_name.py", "TO": "new_name.py", "EXPECT": hashes["old_name.py"]},
-                    "",
-                ),
-                ("ADD", {"FILE": "added.py", "EXPECT": "ABSENT"}, "added = 1"),
-            ],
-        ),
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1 +1 @@\n"
+        "-old = True\n"
+        "+new = True\n"
+        "diff --git a/added.txt b/added.txt\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/added.txt\n"
+        "@@ -0,0 +1 @@\n"
+        "+added\n"
+        "diff --git a/remove.txt b/remove.txt\n"
+        "deleted file mode 100644\n"
+        "--- a/remove.txt\n"
+        "+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n"
+        "-remove me\n",
         encoding="utf-8",
     )
 
     assert unpack_code(patch, project) == 0
-    assert (project / "update.py").read_text(encoding="utf-8") == "new = True\n"
-    assert (project / "added.py").read_text(encoding="utf-8") == "added = 1"
+    assert (project / "app.py").read_text(encoding="utf-8") == "new = True\n"
+    assert (project / "added.txt").read_text(encoding="utf-8") == "added\n"
     assert not (project / "remove.txt").exists()
-    assert not (project / "old_name.py").exists()
-    assert (project / "new_name.py").read_text(encoding="utf-8") == "value = 7\n"
-
-    backup_root = project / ".pyencase-backup"
-    assert backup_root.is_dir()
-    backups = list(backup_root.glob("*"))
-    assert backups
-    backup = backups[0]
-    assert (backup / "update.py").read_text(encoding="utf-8") == "old = True\n"
-    assert (backup / "remove.txt").read_text(encoding="utf-8") == "remove me\n"
-    assert (backup / "old_name.py").read_text(encoding="utf-8") == "value = 7\n"
 
 
-def test_changeset_rejects_stale_base_without_writing(tmp_path: Path):
+def test_unpack_code_dry_run_checks_without_writing(tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "app.py").write_text("version = 1\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
-    base, separator, hashes = _snapshot_header(dump)
-    patch = tmp_path / "changes.txt"
+    (project / "app.py").write_text("old = True\n", encoding="utf-8")
+    patch = tmp_path / "changes.patch"
     patch.write_text(
-        _changeset(base, separator, [("UPDATE", {"FILE": "app.py", "EXPECT": hashes["app.py"]}, "version = 2\n")]),
-        encoding="utf-8",
-    )
-
-    (project / "app.py").write_text("local edit = True\n", encoding="utf-8")
-    assert unpack_code(patch, project) == 1
-    assert (project / "app.py").read_text(encoding="utf-8") == "local edit = True\n"
-
-
-def test_changeset_dry_run_does_not_change_project(tmp_path: Path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "app.py").write_text("version = 1\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
-    base, separator, hashes = _snapshot_header(dump)
-    patch = tmp_path / "changes.txt"
-    patch.write_text(
-        _changeset(base, separator, [("UPDATE", {"FILE": "app.py", "EXPECT": hashes["app.py"]}, "version = 2\n")]),
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n"
+        "@@ -1 +1 @@\n-old = True\n+new = True\n",
         encoding="utf-8",
     )
 
     assert unpack_code(patch, project, dry_run=True) == 0
-    assert (project / "app.py").read_text(encoding="utf-8") == "version = 1\n"
-    assert not (project / ".pyencase-backup").exists()
+    assert (project / "app.py").read_text(encoding="utf-8") == "old = True\n"
 
 
-def test_changeset_rejects_path_traversal(tmp_path: Path):
+def test_unpack_code_reports_touched_files_in_verbose_mode(tmp_path: Path, capsys):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "app.py").write_text("version = 1\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
-    base, separator, _hashes = _snapshot_header(dump)
-    patch = tmp_path / "changes.txt"
+    (project / "app.py").write_text("old = True\n", encoding="utf-8")
+    patch = tmp_path / "changes.patch"
     patch.write_text(
-        _changeset(base, separator, [("ADD", {"FILE": "../escaped.txt", "EXPECT": "ABSENT"}, "bad\n")]),
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n"
+        "@@ -1 +1 @@\n-old = True\n+new = True\n",
         encoding="utf-8",
     )
 
-    assert unpack_code(patch, project) == 1
-    assert not (tmp_path / "escaped.txt").exists()
+    assert unpack_code(patch, project, dry_run=True, verbose=True) == 0
+    assert "UPDATE app.py" in capsys.readouterr().out
 
 
-def test_no_changes_is_a_successful_noop(tmp_path: Path):
-    patch = tmp_path / "changes.txt"
-    patch.write_text("NO_CHANGES\n", encoding="utf-8")
-    assert unpack_code(patch, tmp_path / "project") == 0
-    assert not (tmp_path / "project").exists()
-
-
-def test_legacy_dump_rejects_absolute_and_parent_paths(tmp_path: Path):
-    dump = tmp_path / "legacy.txt"
-    separator = "=" * 80
-    dump.write_text(
-        f"{separator}\nДАМП ПРОЕКТА: sample\n{separator}\n\n"
-        f"{separator}\nFILE: ../outside.txt\n{separator}\nbad\n",
-        encoding="utf-8",
+def test_unpack_code_applies_git_rename(tmp_path: Path):
+    source = _init_repo(tmp_path / "source")
+    (source / "a").mkdir()
+    (source / "a" / "old.txt").write_text("same content\n", encoding="utf-8")
+    assert _git(source, "add", "a/old.txt").returncode == 0
+    assert _git(source, "commit", "-m", "initial").returncode == 0
+    assert _git(source, "mv", "a/old.txt", "a/new.txt").returncode == 0
+    diff = subprocess.run(
+        ["git", "-C", str(source), "diff", "--cached", "--find-renames"],
+        capture_output=True,
+        check=False,
     )
-    assert unpack_code(dump, tmp_path / "project") == 1
-    assert not (tmp_path / "outside.txt").exists()
+    assert diff.returncode == 0
+    patch = tmp_path / "rename.patch"
+    patch.write_bytes(diff.stdout)
+
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "a").mkdir()
+    (target / "a" / "old.txt").write_text("same content\n", encoding="utf-8")
+    assert unpack_code(patch, target) == 0
+    assert not (target / "a" / "old.txt").exists()
+    assert (target / "a" / "new.txt").read_text(encoding="utf-8") == "same content\n"
 
 
-def test_update_preserves_executable_permission_bits(tmp_path: Path):
+def test_unpack_code_accepts_quoted_paths_with_spaces(tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
-    script = project / "run.sh"
-    script.write_text("echo old\n", encoding="utf-8")
-    script.chmod(0o755)
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
-    base, separator, hashes = _snapshot_header(dump)
-    patch = tmp_path / "changes.txt"
+    target = project / "name with spaces.txt"
+    target.write_text("old\n", encoding="utf-8")
+    patch = tmp_path / "changes.patch"
     patch.write_text(
-        _changeset(base, separator, [("UPDATE", {"FILE": "run.sh", "EXPECT": hashes["run.sh"]}, "echo new\n")]),
+        'diff --git "a/name with spaces.txt" "b/name with spaces.txt"\n'
+        '--- "a/name with spaces.txt"\n'
+        '+++ "b/name with spaces.txt"\n'
+        "@@ -1 +1 @@\n-old\n+new\n",
         encoding="utf-8",
     )
 
     assert unpack_code(patch, project) == 0
-    assert script.read_text(encoding="utf-8") == "echo new\n"
-    assert script.stat().st_mode & 0o777 == 0o755
+    assert target.read_text(encoding="utf-8") == "new\n"
 
 
-def test_snapshot_dry_run_does_not_create_destination(tmp_path: Path):
+def test_unpack_code_rejects_path_traversal_and_git_metadata(tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "app.py").write_text("app = True\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-    assert pack_code(project, dump, ai=True) == 0
+    outside = tmp_path / "outside.txt"
+    traversal_patch = tmp_path / "traversal.patch"
+    traversal_patch.write_text(
+        "diff --git a/../outside.txt b/../outside.txt\n"
+        "--- a/../outside.txt\n+++ b/../outside.txt\n@@ -0,0 +1 @@\n+bad\n",
+        encoding="utf-8",
+    )
+    assert unpack_code(traversal_patch, project) == 1
+    assert not outside.exists()
 
-    destination = tmp_path / "restore-preview"
-    assert unpack_code(dump, destination, dry_run=True) == 0
-    assert not destination.exists()
+    git_patch = tmp_path / "git.patch"
+    git_patch.write_text(
+        "diff --git a/.git/config b/.git/config\n"
+        "--- a/.git/config\n+++ b/.git/config\n@@ -0,0 +1 @@\n+bad\n",
+        encoding="utf-8",
+    )
+    assert unpack_code(git_patch, project) == 1
 
 
-def test_cli_exposes_ai_pack_and_safe_unpack_options():
-    from pyencase._cli import _build_arg_parser
+def test_unpack_code_rejects_symlink_traversal(tmp_path: Path):
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+    (project / "link").symlink_to(outside, target_is_directory=True)
+    patch = tmp_path / "changes.patch"
+    patch.write_text(
+        "diff --git a/link/evil.txt b/link/evil.txt\n"
+        "--- a/link/evil.txt\n+++ b/link/evil.txt\n@@ -0,0 +1 @@\n+bad\n",
+        encoding="utf-8",
+    )
 
+    assert unpack_code(patch, project) == 1
+    assert not (outside / "evil.txt").exists()
+
+
+def test_unpack_code_rejects_symlink_file_mode(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    patch = tmp_path / "symlink.patch"
+    patch.write_text(
+        "diff --git a/link b/link\nnew file mode 120000\n"
+        "--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+../../outside\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project) == 1
+    assert not (project / "link").exists()
+
+
+def test_unpack_code_rejects_patch_that_does_not_apply(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("different = True\n", encoding="utf-8")
+    patch = tmp_path / "changes.patch"
+    patch.write_text(
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n"
+        "@@ -1 +1 @@\n-old = True\n+new = True\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project) == 1
+    assert (project / "app.py").read_text(encoding="utf-8") == "different = True\n"
+
+
+def test_cli_uses_only_snapshot_and_git_patch_commands():
     parser = _build_arg_parser()
-    pack_args = parser.parse_args(["pack_code", "--ai"])
-    unpack_args = parser.parse_args(["unpack_code", "changes.txt", ".", "--dry-run", "--no-backup"])
+    pack_args = parser.parse_args(["pack_code", "src", "snapshot.txt", "--verbose"])
+    unpack_args = parser.parse_args(["unpack_code", "changes.patch", ".", "--dry-run", "-v"])
 
-    assert pack_args.ai is True
+    assert pack_args.src_dir == Path("src")
+    assert pack_args.dump_file == Path("snapshot.txt")
+    assert pack_args.verbose is True
+    assert unpack_args.patch_file == Path("changes.patch")
     assert unpack_args.dry_run is True
-    assert unpack_args.no_backup is True
+    assert unpack_args.verbose is True
 
+    try:
+        parser.parse_args(["pack_code", "--ai"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("--ai должен быть удалён")
 
-def test_git_metadata_pointer_is_excluded_from_snapshot(tmp_path: Path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / ".git").write_text("gitdir: ../.git/modules/project\n", encoding="utf-8")
-    (project / "app.py").write_text("app = True\n", encoding="utf-8")
-    dump = tmp_path / "project_dump.txt"
-
-    assert pack_code(project, dump, ai=True) == 0
-    _base, _separator, hashes = _snapshot_header(dump)
-    assert ".git" not in hashes
-    assert "app.py" in hashes
-
-
-def test_ai_snapshot_requires_default_name_when_saved_inside_project(tmp_path: Path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "app.py").write_text("app = True\n", encoding="utf-8")
-
-    assert pack_code(project, project / "snapshot.txt", ai=True) == 1
-    assert not (project / "snapshot.txt").exists()
+    try:
+        parser.parse_args(["unpack_code", "changes.patch", "--no-backup"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("--no-backup должен быть удалён")
