@@ -1,0 +1,318 @@
+# Пример pyproject.toml для проекта, использующего tools/pyencase (как git-сабмодуль).
+#
+# pyencase не читает отдельный свой конфиг-файл - он берёт всё из [project]
+# (стандартные PEP 621 поля - то, что понимают pip/uv/любой build-backend) и из
+# [tool.pyencase] (всё специфичное для самого pyencase - конвертация .ui, сборка
+# Nuitka'й и т.п., не имеет отношения к стандартной схеме pyproject.toml). См.
+# proj_conf_init() в _core.py - обе таблицы расплющиваются в один plain-словарь
+# proj_conf, так что например [tool.pyencase] icon = "..." читается как
+# proj_conf["icon"], а [project] name = "..." - как proj_conf["modname"].
+
+[project]
+name = "myproject"
+# имя python-пакета (proj_conf["modname"]) - предполагается, что живёт в
+# <src_path>/<name>/ (см. ниже)
+version = "0.0.1"
+# версия сборки - pyencase проставляет её в <src_path>/<name>/__init__.py.__version__
+# при каждой сборке (см. pack_from_nuitka/pack_from_pyinstaller*)
+description = "Одна строка о проекте"
+readme = "README.md"
+license = { file = "LICENSE.txt" }
+requires-python = ">=3.11"
+
+authors = [
+    { name = "Имя Фамилия (@telegram)", email = "mail@example.com" },
+    # можно несколько - pyencase сам соберёт из них текст для "об авторе"/QR
+    # (см. _author_bio_from_project) и копирайт собранного файла - отдельного поля
+    # под это в [tool.pyencase] НЕТ и не нужно, дублировать имя/почту незачем
+]
+
+dependencies = [
+    # обычные зависимости проекта - pyencase ставит их в .venv по uv.lock (поднять
+    # версии - `python -m tools.pyencase upgrade`). По ним же выбираются плагины
+    # Nuitka - см. plugins в [tool.pyencase.nuitka]
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    # необязательные группы зависимостей - upgrade ставит вообще все группы разом
+]
+
+[project.scripts]
+myproject = "myproject.__main__:main"
+# необязательно, но раз уж [build-system] ниже даёт полноценно устанавливаемый
+# пакет - удобно сразу получить консольную команду `myproject` после pip install
+
+[project.urls]
+# стандартные ключи, которые понимает PyPI - см.
+# https://packaging.python.org/en/latest/specifications/well-known-project-urls/
+Author = "https://t.me/yourname"
+# ссылка, которую покажет QR-код в консоли (см. print_author_info) - берётся
+# ИМЕННО из этого ключа, остальные - просто метаданные пакета
+Homepage = "https://git.example.com/you/myproject"
+Repository = "https://git.example.com/you/myproject.git"
+Issues = "https://git.example.com/you/myproject/issues"
+
+[build-system]
+# нужен, только если хотите, чтобы `pip install .`/`pip install -e .` (а значит и
+# `uv sync` - см. [tool.uv.workspace] ниже) реально работал (поставить проект как
+# обычный python-пакет) - если это не нужно (например весь дистрибутив - это
+# Nuitka/PyInstaller экзешник, а не pip-пакет), можно эту секцию не добавлять
+# вовсе - тогда `uv sync`/upgrade в pyencase ничего не смогут поставить (упадут с
+# понятной ошибкой)
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/myproject"]
+# если проект тоже зависит от отдельного git-сабмодуля с общим кодом (например
+# src/shared) - добавьте его сюда тоже: packages = ["src/myproject", "src/shared"]
+
+[tool.uv.workspace]
+members = ["tools/pyencase"]
+# ОБЯЗАТЕЛЬНО (см. _env.sync_venv и upgrade в _venv.py): pyencase - это
+# ОТДЕЛЬНЫЙ git-сабмодуль со своим pyproject.toml (свои зависимости - Nuitka/
+# PyInstaller/colorama/qrcode), но ставится editable в ТОТ ЖЕ venv, что и ваш
+# проект - без этой секции `uv sync`/`uv lock` видели бы только ОДИН из двух
+# pyproject.toml разом; workspace - штатный механизм uv именно для такого случая
+# (несколько pyproject.toml, один общий venv/lock). Путь - там, где у вас реально
+# лежит сабмодуль (если не tools/pyencase - поправьте путь)
+
+# ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
+# того, как уже открывали его подтаблицу [tool.pyencase.convert_ui] - поэтому все
+# ПРЯМЫЕ ключи [tool.pyencase] идут одним блоком, а [tool.pyencase.convert_ui] -
+# только в самом конце файла (или секции)
+
+[tool.pyencase]
+# ---- обязательные для большинства команд ----
+#
+# ПРОЕКТ С ОДНОЙ ЦЕЛЬЮ СБОРКИ (обычный случай) - homename/src_path/icon прямо
+# здесь, как ниже. Нужно НЕСКОЛЬКО целей (несколько exe из одного репозитория,
+# например основное приложение + маленький служебный инструмент) - см.
+# "[[tool.pyencase.targets]]" в конце файла: тогда ЭТИ ТРИ ключа переезжают
+# внутрь массива targets (по одному элементу на цель, все равноправны), а
+# здесь, на этом же месте, остаётся только то, что общее для ВСЕХ целей разом
+# (author_bio/version - те и так всегда из [project], output_dir/deploy_dir -
+# опционально ниже). Не смешивайте два стиля - или все identity-ключи (homename/
+# src_path/icon) здесь, или все в targets, не часть тут и часть там
+
+homename = "MyProject"
+# имя продукта на диске - НЕ то же самое что [project].name (имя python-пакета):
+# например homename="MyProject", name="myproject". Из него - имя выходного файла
+# сборки (MyProject_0.0.1.exe), папка установки и AppId установщика Windows (от них
+# зависит обновление уже установленных версий - менять осторожно)
+
+src_path = "src"
+# папка с исходниками проекта - так же это папка с файлами регистрации плагинов
+# QtDesigner'а (пример: https://doc.qt.io/qtforpython-6/examples/example_designer_taskmenuextension.html
+# ФАЙЛЫ РЕГИСТРАЦИИ ДОЛЖНЫ БЫТЬ НАЗВАНЫ "register*.py", иначе дизайнер их не видит)
+
+icon = "design/resources/icon.ico"
+# иконка программы - для Nuitka/PyInstaller (--windows-icon-from-ico/--linux-icon)
+# и для команды installer (иконка .deb-пакета/Inno Setup инсталлятора)
+
+# display_name = "Мой Проект"
+# НЕОБЯЗАТЕЛЬНО - ВИДИМОЕ пользователю имя: ярлык на рабочем столе и в Пуске (Windows),
+# пункт меню приложений (Linux, Name= в .desktop), заголовок мастера установки и запись в
+# "Программы и компоненты". Не задан - homename. Папка установки, имя exe/пакета и AppId
+# от него НЕ зависят (по ним обновляются уже установленные версии). Ярлыки прежних установок,
+# названные по-старому, инсталлятор НЕ ищет и не удаляет - после смены имени у уже стоящей
+# версии старый значок останется рядом с новым.
+# Сборка (make/build) проставляет его в <src_path>/<name>/__init__.py строкой
+# __display_name__ = "..." (строка должна там уже стоять - как __version__): приложение
+# читает заголовки окон оттуда, так что источник правды один - этот ключ.
+# Как и icon - обычный ключ [tool.pyencase], любая цель ([[tool.pyencase.targets]])
+# переопределяет своим; при нескольких целях удобнее задавать у каждой своё
+
+# output_dir = "output"
+# НЕОБЯЗАТЕЛЬНО - куда класть всё, что pyencase собирает (Nuitka --output-dir,
+# итоговый .dist, .deb/Inno Setup инсталлятор). По умолчанию "output"
+
+# deploy_dir = "//server/share/releases"
+# НЕОБЯЗАТЕЛЬНО - куда СКОПИРОВАТЬ готовый .deb/Inno Setup инсталлятор после
+# install_package() (например сетевая шара с готовыми сборками). Копирование
+# происходит, только если папка СУЩЕСТВУЕТ прямо сейчас (недоступная сеть не
+# роняет саму сборку - просто пропускается с предупреждением) И пользователь
+# подтвердил вопрос в консоли (см. deploy_package/_confirm) - вне интерактивного
+# терминала (CI, скрипт) подтверждения ждать не у кого, копирование тоже
+# пропускается, без зависания на input()
+
+# ВАЖНО про порядок ниже: в TOML нельзя второй раз открыть [tool.pyencase] после
+# того, как уже открывали любую его подтаблицу - поэтому все ПРЯМЫЕ ключи
+# [tool.pyencase] (icon/homename/src_path/output_dir/deploy_dir выше) идут одним
+# блоком СНАЧАЛА, а подтаблицы (convert_ui/nuitka/installer) - уже после, в любом
+# порядке между собой
+
+# ---- нужна только Nuitka-сборке (make/make_nuitka_debug) ----
+
+[tool.pyencase.nuitka]
+# plugins = ["pyside6"]
+# НЕОБЯЗАТЕЛЬНО - плагины Nuitka (--enable-plugins). Не задан - выбираются по
+# [project].dependencies: PySide6 -> pyside6, PyQt6 -> pyqt6 и т.п. (без своего плагина
+# Nuitka не положит в сборку Qt-плагины платформы, стили, переводы). Пустой список -
+# ни одного плагина
+#
+# lto = "yes"
+# НЕОБЯЗАТЕЛЬНО - оптимизация при линковке: "yes" (по умолчанию) - лучший код, но
+# однопоточная линковка большого проекта идёт десятки минут; "no" - сборка в разы
+# быстрее; "auto" - решает Nuitka
+#
+# product_name = "Мой Проект"
+# company_name = "MyCompany"
+# copyright = "© 2026 Имя Фамилия"
+# НЕОБЯЗАТЕЛЬНО - сведения о собранном файле (свойства exe на Windows, Info.plist на
+# macOS). По умолчанию: продукт - display_name (или homename), компания -
+# [tool.pyencase.installer].vendor_org, копирайт - "© <год сборки> <авторы из [project]>"
+#
+# windows_console_mode = "attach"
+# "disable" (по умолчанию) - чистое гуи: консоль не создаётся и не используется.
+# "attach" - если в ТОМ ЖЕ бинарнике живёт и консольный режим (например exe,
+# который по первому аргументу отрабатывает CLI-команду и выходит): запуск из
+# cmd печатает в родительскую консоль, а обычный запуск ярлыком чёрного окна не
+# плодит. Без него вывод консольных подкоманд собранного exe уходит в никуда
+
+nofollow_import_to = [
+    # список пакетов/модулей для --nofollow-import-to= - тяжёлые опциональные
+    # зависимости (обычно за ленивыми импортами внутри неиспользуемых веток кода),
+    # которые не нужно/нельзя компилировать в сборку. Пример из практики: openpyxl -
+    # MSVC не осиливает компиляцию сгенерированного openpyxl.chart.axis.c
+    # ("compiler is out of heap space in pass 2")
+]
+
+qt_translations = [
+    # переводы самой Qt в сборку - имена каталогов из PySide6/Qt/translations без .qm,
+    # например "qtbase_ru": стандартные окна Qt (выбор файла, вопросы) и меню полей ввода.
+    # Nuitka сама кладёт их только вместе с QtWebEngine; ставить перевод приложению
+    # (QTranslator) - дело самой программы, файлы лягут в PySide6/Qt/translations рядом
+    # с исполняемым файлом
+]
+
+# ---- нужна только команде convert_ui ----
+
+[tool.pyencase.convert_ui]
+# словарь {ui_dir: dest_ui_dir} - конвертация Qt Designer .ui в .py (pyside6-uic).
+# инструмент берёт из папки <ui_dir>/*.ui (не рекурсивно) и кладёт в <dest_ui_dir>/,
+# там же ищет *.qrc и конвертирует. можно указать и конкретный файл вместо папки
+"design" = "src/myproject/ui_src"
+"design/panels" = "src/myproject/panels/ui_src"
+
+# ---- нужна только команде installer (.deb на linux / Inno Setup .exe на windows) ----
+
+[tool.pyencase.installer]
+vendor_data_dirs = [
+    # список папок (относительно корня репозитория) с "заводскими" данными
+    # (конфиги/темы/шрифты/etc), которые должны поехать READ-ONLY рядом с
+    # собранным бинарником (installer их не распаковывает в per-user конфиг сам -
+    # это должен сделать сам проект при первом старте, читая их оттуда же, откуда
+    # их взял бы и в dev-режиме). Например ["settings"] - а в ней configs/,
+    # themes/, fonts/
+]
+
+vendor_exclude = [
+    # glob-паттерны файлов, которые НЕ достойны заводской копии (обычно дев-
+    # исходники/документация, которые собранному приложению не нужны) - например
+    # "*.yaml" (исходники для генерации бинарного конфига), "readme.txt". Служебный
+    # .git любого сабмодуля внутри vendor_data_dirs исключается всегда, без этого списка
+]
+
+vendor_org = "MyCompany"
+# организация-издатель: {app}\<vendor_org>\<homename> на Windows (Program Files),
+# /opt/<vendor_org>/<name> на Linux (регистр как задан здесь, не приводится к
+# нижнему), компания в сведениях о собранном файле - необязательно, по умолчанию homename
+
+# language = "russian"
+# НЕОБЯЗАТЕЛЬНО - язык установщика: мастер Inno Setup на Windows и памятка про первый
+# запуск в .dmg на macOS. По умолчанию "russian". Для Windows - имя файла языка из
+# поставки Inno Setup (english, german, ukrainian...; составное - как имя файла:
+# BrazilianPortuguese); памятка .dmg есть на русском и английском, другие языки - английская
+
+depends = [
+    # СИСТЕМНЫЕ (apt) пакеты, добавляемые в Depends: собранного .deb - НЕ про сам
+    # бинарник (Nuitka --standalone самодостаточен, тащит python3/Qt/т.п. с собой
+    # в rpath), а про внешние CLI-утилиты, которые приложение зовёт из PATH в
+    # рантайме через subprocess (например "gpiod", "i2c-tools" - если ваше
+    # приложение оборачивает gpioinfo/i2cdetect). Только Linux/.deb - на Windows-
+    # инсталлятор не влияет вообще. Пусто/не задано - Depends остаётся из одного
+    # только базового libc6
+]
+
+# app_id_guid = "19BF03D0-B9B3-4C90-8509-FE4E0AA7B82F"
+# GUID для Inno Setup AppId - НЕОБЯЗАТЕЛЬНО: если не задать, pyencase сам выведет
+# стабильный GUID из homename (см. _stable_app_id_guid) - одинаковый между
+# сборками ОДНОГО и того же проекта, руками генерировать не нужно. Задавайте явно,
+# только если у проекта уже есть более ранние инсталляции со СВОИМ ранее
+# захардкоженным GUID (иначе апдейт сломается у тех, кто уже поставил старую сборку)
+
+# user_data = { organization = "MyCompany", application = "my_project" }
+# НЕОБЯЗАТЕЛЬНО - что приложение хранит у пользователя, по именам Qt-приложения
+# (QCoreApplication.setOrganizationName/setApplicationName): удаление предлагает стереть и
+# это. Windows - вопрос деинсталлятора (по умолчанию "нет"; тихое удаление не спрашивает и не
+# стирает): %LOCALAPPDATA% и %APPDATA%\<организация>\<приложение>, ключ реестра
+# HKCU\Software\<организация>\<приложение>. Linux (.deb) - вопрос debconf при apt remove (по
+# умолчанию "нет", без терминала - тоже "нет"), apt purge - без вопроса: ~/.config, ~/.local/share,
+# ~/.cache/<организация>/<приложение> и ~/.config/<организация>/<приложение>.conf у всех
+# пользователей (uid от 1000 и root). Обновление ничего не трогает. Без ключа - домашние
+# папки установщик не трогает вовсе (правило Debian)
+
+# file_associations = [
+#     { extension = ".myapp", name = "Документ MyProject", default = true },
+#     { extension = ".db", name = "Конфигурация MyProject" },
+# ]
+# НЕОБЯЗАТЕЛЬНО - файлы, которые открывает приложение: двойной клик или "Открыть с
+# помощью" в проводнике/файловом менеджере запускает приложение с путём к файлу первым
+# аргументом (приложение должно трактовать первый аргумент, не похожий на команду, как
+# путь к файлу). name - название типа файла (Windows - в списке "Открыть с помощью";
+# Linux - в описании MIME-типа), по умолчанию display_name. default = true - приложение
+# открывает такой файл двойным щелчком (обработчик по умолчанию) - для своего
+# расширения, которое больше никто не открывает; без него - только "Открыть с помощью":
+# расширение вроде ".db" общее и занятое (обычно СУБД-инструментом), pyencase не
+# отбирает его, а добавляет приложение в список выбора. Windows: ProgID в реестре
+# (OpenWithProgids; у default - и значение расширения); Linux: MimeType= в .desktop +
+# свои производные MIME-типы в /usr/share/mime/packages/, не переиспользующие чужие (см.
+# _installer._mime_type)
+
+# ---- НЕОБЯЗАТЕЛЬНО: НЕСКОЛЬКО целей сборки (несколько exe из одного репозитория) ----
+#
+# Если целей больше одной - ЗАБУДЬТЕ про homename/src_path/icon наверху этого
+# файла (см. её же комментарий) и опишите КАЖДУЮ цель РАВНОПРАВНЫМ элементом
+# массива [[tool.pyencase.targets]], в т.ч. и то, что раньше было бы "основным
+# проектом" - никакой из целей не отдаётся особый статус. Номер цели ("1"/"2"/
+# "3"/...) - просто порядок объявления в этом массиве, с единицы. Каждый
+# элемент наследует ОБЩИЕ ключи из [tool.pyencase] выше (author_bio/version -
+# те и так всегда из [project], output_dir/deploy_dir, и любые прямые ключи,
+# которые вы всё-таки оставите на месте homename/src_path/icon - например если
+# у всех целей ОДНА и та же иконка, ей не обязательно повторяться в каждом
+# блоке, см. переопределение ниже) - и может переопределить ЛЮБОЙ из них своим
+# значением (resolve_targets() в _core.py просто мержит {**shared, **target}).
+#
+# [[tool.pyencase.targets]]
+# homename = "MyProject"
+# src_path = "src"
+# # icon - не задан, наследует общий из [tool.pyencase] выше, если он там есть
+#
+# [tool.pyencase.targets.nuitka]
+# # своя [nuitka]-подтаблица ИМЕННО этой цели - вложенные таблицы массива пишутся
+# # так, СРАЗУ после своего [[tool.pyencase.targets]], до следующего такого же
+# # заголовка (иначе TOML отнесёт её к последнему объявленному элементу массива)
+# windows_console_mode = "attach"
+#
+# [tool.pyencase.targets.installer]
+# vendor_org = "MyCompany"
+# # ...остальные ключи - как у [tool.pyencase.installer] в примере выше
+#
+# [[tool.pyencase.targets]]
+# homename = "MyProjectTool"
+# src_path = "tools"
+# modname = "myproject_tool"
+# nuitka = { nofollow_import_to = ["some_heavy_optional_dep"] }
+# # маленький служебный инструмент из того же репозитория - как правило, БЕЗ
+# # своего [tool.pyencase.targets.installer] вовсе (не полноценное устанавливаемое
+# # приложение) - `installer`/`make` на этой цели тогда сами скажут понятную
+# # ошибку "нет секции installer" (см. install_package), а не упадут молча;
+# # нужен ей обычно только `build`
+#
+# `python -m tools.pyencase build 1` - только первая цель. `build 2` - только
+# вторая. `build все` (или `all`) - все разом, по порядку объявления. Без
+# номера вовсе - тоже "1" (default в argparse). Работает у make/build/
+# make_nuitka_debug/make_pyinstaller*/installer - см. resolve_targets в _core.py.

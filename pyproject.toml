@@ -1,0 +1,79 @@
+[project]
+name = "pyencase"
+version = "0.1.1"
+description = "Пачка инструментов для сборки проектов"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "Дмитрий (Dimkvin)", email = "sergienko@valcom.ru" },
+]
+dependencies = [
+    "qrcode",
+    "PyInstaller",
+    "Nuitka",
+    "colorama",
+    # раньше был только транзитивной зависимостью (через qrcode/PyInstaller) -
+    # теперь shell.print сам зовёт colorama.init(), нужен явно, а не по случайности
+    "imageio; sys_platform == 'darwin'",
+    # только macOS: Nuitka переводит иконку .ico в .icns бандла через него
+]
+
+[project.optional-dependencies]
+nogit = [
+    "dulwich",
+    # чистый Python git - фолбэк для sync_submodules(), когда системного git нет
+    # в PATH (по умолчанию не ставится - обычному пользователю с git не нужен)
+]
+
+[project.urls]
+Author = "https://t.me/Dimkvin"
+
+[project.scripts]
+pyencase = "pyencase.__main__:cli_entrypoint"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["pyencase"]
+# сам пакет живёт прямо в корне этого репозитория (__init__.py/__main__.py тут же,
+# без src/pyencase/ обёртки) - иначе внутреннее "python -m tools.pyencase" внутри
+# проектов, где он подключён сабмодулем, перестало бы работать
+package-dir = { pyencase = "." }
+
+[tool.ruff]
+# свои правила линтера, чтобы pyencase проверялся одинаково и сам по себе, и внутри
+# любого проекта, который его подключает
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# лончер (см. per-file-target-version ниже) оставляет typing.List/Optional: с
+# `from __future__ import annotations` новый синтаксис аннотаций формально работает и
+# на 3.8, но лончер встречает любой старый системный python - не рискуем ради стиля
+"{__main__,_bootstrap,_env,_uv,_sysdeps,_diag,_console}.py" = ["UP"]
+
+[tool.ruff.per-file-target-version]
+# лончер встречает СИСТЕМНЫЙ python старше 3.11 и обязан оставаться синтаксисом
+# Python 3.8 (см. README, "Лончер") - UP не должен переписывать его под 3.11
+"__main__.py" = "py38"
+"_bootstrap.py" = "py38"
+"_env.py" = "py38"
+"_uv.py" = "py38"
+"_sysdeps.py" = "py38"
+"_diag.py" = "py38"
+"_console.py" = "py38"
+
+[tool.ruff.lint.isort]
+known-first-party = ["pyencase"]
+# тесты импортируют проверяемый пакет как pyencase (см. tests/conftest.py)
+
+[tool.pytest.ini_options]
+# `python -m pytest` из корня pyencase; нужен только pytest (тестам скриншота -
+# ещё и PySide6, без него они пропускаются)
+testpaths = ["tests"]

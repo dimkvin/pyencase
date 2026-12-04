@@ -1,0 +1,48 @@
+# Dimkvin <sergienko@valcom.ru>
+# Пример параметрического файла params.yaml для настройки окружения
+# Следует создать .pytools_params.yaml рядом (ч.о. в том же каталоге) с папкой pytools по этому образцу
+
+git_url: 'https://git.ru:3321/user/repo.git'
+ # расположение репозитория исходников
+
+git_token: "123"
+ # токен для доступа
+
+__author__: |
+  Дмитрий (@Dimkvin)
+  mail: <sergienko@valcom.ru>
+  telegram: @Dimkvin
+ # просто питоновская строчка подписи автора
+
+author_src: https://t.me/Dimkvin
+ # модуль qr будет отображать эту ссылку
+
+version: 0.0.13
+ # версия программы
+
+icon: resources/icon.ico
+ # иконка программы
+
+homename: MOSControl
+ # корневая папка проекта
+
+modname: moscontrol
+ # папка модуля python, предполагается что находится в папке с исходниками проекта
+
+src_path: src
+ # папка с исходниками проекта
+ # так же это папка с файлами регистрации плагинов QtDesigner`а
+ # пример проекта с файлом регистрации: https://doc.qt.io/qtforpython-6/examples/example_designer_taskmenuextension.html
+ # ФАЙЛЫ РЕГИСТРАЦИИ ДОЛЖНЫ БЫТЬ НАЗВАНЫ "register*.py" иначе дизайнер их не видит
+
+convert_ui:
+  design : src/moscontrol/presentation/gui/ui
+  design/widgets : src/moscontrol/presentation/gui/widgets/ui
+  src/shared/widgets/inform/ui : src/shared/widgets/inform/
+  src/shared/widgets/logbox/ui : src/shared/widgets/logbox/
+  ui/check_inet.ui: "moscontrol/modules/checkinet/ui_checkinet.py"
+ # словарь {ui_dir:dest_ui_dir}
+ # инструмент будет брать из папки <ui_dir>/*.ui (не рекурсивно) и конвертировать в папку <dest_ui_dir>/
+ # там же будет искать *.qrc и конвертировать в 
+ # так же можно указать конкретный файл
+
