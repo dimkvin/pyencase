@@ -1,6 +1,6 @@
 """
 pyencase для любого проекта: что раньше было зашито под конфигуратор, теперь берётся
-из конфигурации проекта - плагины Nuitka (по зависимостям), LTO, сведения о файле
+из конфигурации проекта - плагины Nuitka (по зависимостям), Python-флаги, LTO, сведения о файле
 (продукт/компания/копирайт), язык установщика. Плюс команды flash (готовый пакет на
 флешку) и vsix (ссылка на расширение VS Code), одна функция сборки PyInstaller'ом и
 общий цикл по целям сборки в _cli.
@@ -112,6 +112,31 @@ def test_nuitka_build_without_qt_and_with_fast_linking(conf, monkeypatch):
 
     assert not any(arg.startswith("--enable-plugins") for arg in args)
     assert "--lto=no" in args
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_nuitka_uses_package_mode_by_default_in_both_build_modes(conf, monkeypatch, debug):
+    args = nuitka_args(monkeypatch, debug=debug)
+
+    assert args.count("--python-flag=-m") == 1
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_nuitka_forwards_configured_python_flags_in_both_build_modes(conf, monkeypatch, debug):
+    conf["nuitka"] = {"python_flags": ["-m", "-u"]}
+
+    args = nuitka_args(monkeypatch, debug=debug)
+
+    assert args.count("--python-flag=-m") == 1
+    assert args.count("--python-flag=-u") == 1
+
+
+def test_nuitka_can_disable_package_mode_explicitly(conf, monkeypatch):
+    conf["nuitka"] = {"python_flags": []}
+
+    args = nuitka_args(monkeypatch)
+
+    assert "--python-flag=-m" not in args
 
 
 ######################## ======================== PyInstaller ======================== ########################
@@ -283,7 +308,7 @@ def test_packaging_steps_do_not_restamp_the_sources(monkeypatch):
 def test_example_config_documents_the_new_keys():
     example = (Path(_compile.__file__).parent / "example_pyproject.toml").read_text(encoding="utf-8")
 
-    for key in ("plugins", "lto", "company_name", "copyright", "language"):
+    for key in ("python_flags", "plugins", "lto", "company_name", "copyright", "language"):
         assert f"# {key} = " in example, key
 
 

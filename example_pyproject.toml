@@ -147,6 +147,12 @@ icon = "design/resources/icon.ico"
 # ---- нужна только Nuitka-сборке (make/make_nuitka_debug) ----
 
 [tool.pyencase.nuitka]
+# python_flags = ["-m"]
+# Флаги Python для Nuitka (--python-flag=...). По умолчанию ["-m"]: pyencase
+# передаёт Nuitka каталог пакета, поэтому __main__.py должен запускаться как
+# package.__main__, аналогично `python -m <пакет>`. Это нужно относительным импортам.
+# Список можно расширить; [] отключает package mode.
+#
 # plugins = ["pyside6"]
 # НЕОБЯЗАТЕЛЬНО - плагины Nuitka (--enable-plugins). Не задан - выбираются по
 # [project].dependencies: PySide6 -> pyside6, PyQt6 -> pyqt6 и т.п. (без своего плагина

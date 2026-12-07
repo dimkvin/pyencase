@@ -152,6 +152,11 @@ exe/пакета и `AppId` от него не зависят: по ним об�
 Всё настраивается в `[tool.pyencase.nuitka]` (см. `example_pyproject.toml`), по умолчанию
 выводится из уже заданного:
 
+- `python_flags` - флаги Python для Nuitka (`--python-flag=...`). По умолчанию `[-m]`:
+  pyencase передаёт Nuitka каталог `<src_path>/<modname>`, и этот флаг заставляет Nuitka
+  запускать его `__main__.py` как `package.__main__`, аналогично `python -m package`.
+  Это важно для относительных импортов `from .module import ...`. Список можно расширить
+  или заменить; `[]` отключает пакетный режим, если он действительно нужен.
 - `plugins` - плагины Nuitka. Не задан - по `[project].dependencies`: PySide6 -> `pyside6`,
   PyQt6 -> `pyqt6` и т.п. Проект без Qt плагин Qt не получает.
 - `lto` - `"yes"` (по умолчанию, лучший код, но линковка большого проекта - десятки минут),

@@ -246,9 +246,15 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
     nuitka = conf.get("nuitka") or {}
     build_platform = current_platform()
 
+    configured_python_flags = nuitka.get("python_flags")
+    python_flags = list(
+        dict.fromkeys(str(flag) for flag in (["-m"] if configured_python_flags is None else configured_python_flags))
+    )
+
     compile_args = [
         "--follow-imports",
         "--python-flag=-O",
+        *(f"--python-flag={flag}" for flag in python_flags),
         "--assume-yes-for-downloads",
         f"--output-filename={build_platform.build_executable_name(conf['homename'], conf['version'])}",
         f"--output-dir={_output_dir()}",
@@ -279,10 +285,7 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
             [
                 "--product-version=000.0.0",
                 "--onefile",
-                "--python-flag=-S",
-                "--python-flag=-u",
-                "--python-flag=-B",
-                "--python-flag=-m",
+                *(f"--python-flag={flag}" for flag in ("-S", "-u", "-B") if flag not in python_flags),
                 "--warn-implicit-exceptions",
                 "--warn-unusual-code",
                 "--prefer-source-code",
