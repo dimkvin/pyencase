@@ -298,3 +298,11 @@ def test_emergency_switch_does_not_touch_the_environment(mini_project):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (mini_project / ".venv").exists()
+
+
+def test_nuitka_onefile_is_registered_as_source_build():
+    from pyencase import _cli
+
+    assert "make_nuitka_onefile" in _cli.BUILDS_FROM_SOURCES
+    args = _cli._build_arg_parser().parse_args(["make_nuitka_onefile"])
+    assert args.command == "make_nuitka_onefile"

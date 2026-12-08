@@ -134,7 +134,7 @@ def items_for(command: str, confs: list[dict]) -> list[Item]:
     conf = _project_conf(confs)
     items: list[Item] = []
 
-    compiles = command in ("make", "build", "make_nuitka", "make_nuitka_debug")
+    compiles = command in ("make", "build", "make_nuitka", "make_nuitka_debug", "make_nuitka_onefile")
     packs = command in ("make", "installer") and any("installer" in target for target in confs)
 
     if compiles:

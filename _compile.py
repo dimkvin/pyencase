@@ -9,6 +9,7 @@ example_pyproject.toml), чем сборка на разных ОС отлича
 import hashlib
 import importlib.util
 import re
+import shutil
 import sys
 from datetime import date
 from pathlib import Path
@@ -230,6 +231,90 @@ def build_fingerprint(compile_args: list[str]) -> str:
 def _fingerprint_path() -> Path:
     dist = _core._dist_dir()
     return dist.with_name(dist.name + FINGERPRINT_SUFFIX)
+
+
+def pack_from_nuitka_onefile() -> bool:
+    """Build a portable Nuitka onefile folder without creating an OS installer.
+
+    The application itself is a single executable in output/portable/. Configured
+    vendor_data_dirs (for example DiskStream/vendor_tools) are copied beside it,
+    because external command-line tools must remain discoverable next to the file.
+    """
+    conf = _core.proj_conf
+    nuitka = conf.get("nuitka") or {}
+    build_platform = current_platform()
+    if build_platform.name not in {"linux", "windows"}:
+        shell.print(
+            "Однофайловая portable-сборка pyencase пока поддерживается только на Linux и Windows.",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return False
+
+    output_dir = _output_dir() / "portable"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    configured_python_flags = nuitka.get("python_flags")
+    python_flags = list(
+        dict.fromkeys(str(flag) for flag in (["-m"] if configured_python_flags is None else configured_python_flags))
+    )
+
+    compile_args = [
+        "--follow-imports",
+        "--python-flag=-O",
+        *(f"--python-flag={flag}" for flag in python_flags),
+        "--assume-yes-for-downloads",
+        f"--output-filename={build_platform.build_executable_name(conf['homename'], conf['version'])}",
+        f"--output-dir={output_dir}",
+        *nuitka_version_info(),
+        f"--lto={nuitka.get('lto') or 'yes'}",
+        "--noinclude-default-mode=error",
+        "--noinclude-pytest-mode=nofollow",
+        "--noinclude-setuptools-mode=nofollow",
+        "--noinclude-unittest-mode=nofollow",
+        "--onefile",
+        f"--product-version={str(conf['version']).rsplit(' ')[0]}",
+        "--deployment",
+    ]
+
+    plugins = nuitka_plugins()
+    if plugins:
+        compile_args.append(f"--enable-plugins={','.join(plugins)}")
+    compile_args.extend(qt_translation_files())
+    for module_name in nuitka.get("nofollow_import_to") or []:
+        compile_args.append(f"--nofollow-import-to={module_name}")
+
+    # --onefile implies standalone. Keep OS-specific icon/window settings, but
+    # remove the standalone/app-dist mode selected by the normal installer build.
+    platform_options = build_platform.nuitka_options(conf, debug=False)
+    compile_args.extend(
+        option for option in platform_options
+        if option != "--standalone" and not option.startswith("--mode=app-dist")
+    )
+
+    executable = output_dir / build_platform.build_executable_name(conf["homename"], conf["version"])
+    if executable.exists():
+        executable.unlink()
+    if not nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args):
+        return False
+    if not executable.is_file():
+        shell.print(
+            f"Nuitka завершилась без ошибки, но portable-бинарник не найден: {executable}",
+            shell.palette.BIRed,
+            shell.fillers.warning,
+        )
+        return False
+
+    from ._installer import _copy_vendor_data
+
+    # These are generated payload files, not user data. Remove stale copies before
+    # copying the current vendor_data_dirs into the portable folder.
+    for dirname in (conf.get("installer") or {}).get("vendor_data_dirs") or []:
+        stale = output_dir / dirname
+        if stale.is_dir():
+            shutil.rmtree(stale)
+    _copy_vendor_data(output_dir)
+    shell.print(f"Готово: portable onefile-сборка в {output_dir}", shell.palette.BIGreen, shell.fillers.caption)
+    return True
 
 
 def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:

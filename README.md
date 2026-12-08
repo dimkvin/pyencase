@@ -342,3 +342,14 @@ python -m pytest            # из корня pyencase
 Сборщики (Nuitka, PyInstaller, Inno Setup, dpkg-deb) не запускаются - проверяются
 аргументы и тексты, которые им отдаются.
 
+Однофайловая portable-сборка Nuitka (без системного установщика):
+
+```bash
+python -m tools.pyencase make_nuitka_onefile
+```
+
+Готовый каталог `output/portable/` содержит один исполняемый файл и рядом папки из
+`[tool.pyencase.installer].vendor_data_dirs` (например, `vendor_tools`). Копируй весь
+каталог на USB-накопитель; сам файл приложения собран в режиме Nuitka `--onefile`.
+
+

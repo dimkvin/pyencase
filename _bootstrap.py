@@ -63,6 +63,7 @@ COMMAND_LEVELS = {
     "build": LEVEL_ENV,
     "make_nuitka": LEVEL_ENV,
     "make_nuitka_debug": LEVEL_ENV,
+    "make_nuitka_onefile": LEVEL_ENV,
     "make_pyinstaller": LEVEL_ENV,
     "make_pyinstaller_onefile": LEVEL_ENV,
     "convert_ui": LEVEL_ENV,
