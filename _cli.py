@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import _bootstrap, _core
 from ._codeform import OUTPUT_FILE, pack_code, unpack_code
-from ._compile import pack_from_nuitka, pack_from_pyinstaller
+from ._compile import pack_from_nuitka, pack_from_nuitka_onefile, pack_from_pyinstaller
 from ._console import EXIT_RESTART, RestartRequested
 from ._core import (
     _add_venv_scripts_to_path,
@@ -44,6 +44,7 @@ BUILDS_FROM_SOURCES = {
     "build",
     "make_nuitka",
     "make_nuitka_debug",
+    "make_nuitka_onefile",
     "make_pyinstaller",
     "make_pyinstaller_onefile",
 }
@@ -155,6 +156,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "make_nuitka_debug",
         parents=[target_parent],
         help="сборка проекта nuitka'й для отладки в 1 файл",
+    )
+    subparsers.add_parser(
+        "make_nuitka_onefile",
+        parents=[target_parent],
+        help="выпускная portable-сборка Nuitka в 1 файл + vendor_tools рядом, без установщика",
     )
     subparsers.add_parser("make_pyinstaller", parents=[target_parent], help="сборка проекта pyinstaller'ом")
     subparsers.add_parser(
@@ -384,6 +390,9 @@ def _dispatch(argv: list[str]) -> int:
 
         case "make_nuitka_debug":
             return _for_each_target(target_confs, lambda: _exit_code(pack_from_nuitka(debug=True)))
+
+        case "make_nuitka_onefile":
+            return _for_each_target(target_confs, lambda: _exit_code(pack_from_nuitka_onefile()))
 
         case "make_pyinstaller":
             return _for_each_target(target_confs, lambda: _exit_code(pack_from_pyinstaller(onefile=False)))

@@ -1,6 +1,6 @@
 """
 pyencase для любого проекта: что раньше было зашито под конфигуратор, теперь берётся
-из конфигурации проекта - плагины Nuitka (по зависимостям), LTO, сведения о файле
+из конфигурации проекта - плагины Nuitka (по зависимостям), Python-флаги, LTO, сведения о файле
 (продукт/компания/копирайт), язык установщика. Плюс команды flash (готовый пакет на
 флешку) и vsix (ссылка на расширение VS Code), одна функция сборки PyInstaller'ом и
 общий цикл по целям сборки в _cli.
@@ -112,6 +112,114 @@ def test_nuitka_build_without_qt_and_with_fast_linking(conf, monkeypatch):
 
     assert not any(arg.startswith("--enable-plugins") for arg in args)
     assert "--lto=no" in args
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_nuitka_uses_package_mode_by_default_in_both_build_modes(conf, monkeypatch, debug):
+    args = nuitka_args(monkeypatch, debug=debug)
+
+    assert args.count("--python-flag=-m") == 1
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_nuitka_forwards_configured_python_flags_in_both_build_modes(conf, monkeypatch, debug):
+    conf["nuitka"] = {"python_flags": ["-m", "-u"]}
+
+    args = nuitka_args(monkeypatch, debug=debug)
+
+    assert args.count("--python-flag=-m") == 1
+    assert args.count("--python-flag=-u") == 1
+
+
+def test_nuitka_can_disable_package_mode_explicitly(conf, monkeypatch):
+    conf["nuitka"] = {"python_flags": []}
+
+    args = nuitka_args(monkeypatch)
+
+    assert "--python-flag=-m" not in args
+
+
+def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf, monkeypatch, tmp_path):
+    from pyencase import _installer
+
+    output = tmp_path / "output"
+    vendor = tmp_path / "vendor_tools"
+    vendor.mkdir()
+    (vendor / "xz.exe").write_bytes(b"vendor-xz")
+    (vendor / "dd.exe").write_bytes(b"vendor-dd")
+    (vendor / "README.md").write_text("developer instructions", encoding="utf-8")
+    conf.update({
+        "project_dir": str(tmp_path),
+        "output_dir": str(output),
+        "installer": {
+            "vendor_org": "MyCompany",
+            "vendor_data_dirs": ["vendor_tools"],
+            "vendor_exclude": ["README.md"],
+        },
+        "nuitka": {"python_flags": ["-m"], "plugins": ["pyside6"], "lto": "no"},
+    })
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(_compile, "_output_dir", lambda: output)
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.LinuxPlatform())
+    seen = {}
+
+    def fake_compile(entrypoint, *args):
+        seen["entrypoint"] = Path(entrypoint)
+        seen["args"] = list(args)
+        output_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-dir="))
+        filename = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-filename="))
+        target = Path(output_arg) / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"nuitka-onefile")
+        return True
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", fake_compile)
+    assert _compile.pack_from_nuitka_onefile() is True
+
+    args = seen["args"]
+    assert seen["entrypoint"] == Path("src/my_app")
+    assert "--onefile" in args
+    assert "--standalone" not in args
+    assert "--python-flag=-m" in args
+    assert "--enable-plugins=pyside6" in args
+    assert "--lto=no" in args
+    portable = output / "portable"
+    assert (portable / "my-app_1.2.3.bin").read_bytes() == b"nuitka-onefile"
+    assert (portable / "vendor_tools" / "xz.exe").read_bytes() == b"vendor-xz"
+    assert (portable / "vendor_tools" / "dd.exe").read_bytes() == b"vendor-dd"
+    assert not (portable / "vendor_tools" / "README.md").exists()
+
+
+def test_nuitka_onefile_preserves_windows_icon_and_console_options(conf, monkeypatch, tmp_path):
+    conf["output_dir"] = str(tmp_path / "output")
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
+    seen = {}
+
+    def fake_compile(entrypoint, *args):
+        seen["args"] = list(args)
+        output_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-dir="))
+        filename = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-filename="))
+        target = Path(output_arg) / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"windows-onefile")
+        return True
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", fake_compile)
+    assert _compile.pack_from_nuitka_onefile() is True
+    args = seen["args"]
+    assert "--onefile" in args
+    assert "--standalone" not in args
+    assert any(arg.startswith("--windows-icon-from-ico=") for arg in args)
+    assert "--windows-console-mode=disable" in args
+
+
+def test_nuitka_onefile_rejects_macos(conf, monkeypatch):
+    class UnsupportedPlatform:
+        name = "macos"
+
+    monkeypatch.setattr(_compile, "current_platform", lambda: UnsupportedPlatform())
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", lambda *args: pytest.fail("must not compile"))
+    assert _compile.pack_from_nuitka_onefile() is False
 
 
 ######################## ======================== PyInstaller ======================== ########################
@@ -283,7 +391,7 @@ def test_packaging_steps_do_not_restamp_the_sources(monkeypatch):
 def test_example_config_documents_the_new_keys():
     example = (Path(_compile.__file__).parent / "example_pyproject.toml").read_text(encoding="utf-8")
 
-    for key in ("plugins", "lto", "company_name", "copyright", "language"):
+    for key in ("python_flags", "plugins", "lto", "company_name", "copyright", "language"):
         assert f"# {key} = " in example, key
 
 

@@ -152,6 +152,11 @@ exe/пакета и `AppId` от него не зависят: по ним об�
 Всё настраивается в `[tool.pyencase.nuitka]` (см. `example_pyproject.toml`), по умолчанию
 выводится из уже заданного:
 
+- `python_flags` - флаги Python для Nuitka (`--python-flag=...`). По умолчанию `[-m]`:
+  pyencase передаёт Nuitka каталог `<src_path>/<modname>`, и этот флаг заставляет Nuitka
+  запускать его `__main__.py` как `package.__main__`, аналогично `python -m package`.
+  Это важно для относительных импортов `from .module import ...`. Список можно расширить
+  или заменить; `[]` отключает пакетный режим, если он действительно нужен.
 - `plugins` - плагины Nuitka. Не задан - по `[project].dependencies`: PySide6 -> `pyside6`,
   PyQt6 -> `pyqt6` и т.п. Проект без Qt плагин Qt не получает.
 - `lto` - `"yes"` (по умолчанию, лучший код, но линковка большого проекта - десятки минут),
@@ -336,4 +341,15 @@ python -m pytest            # из корня pyencase
 запускам лончера в мини-проекте - настоящий `uv` (нет его - тоже пропускаются).
 Сборщики (Nuitka, PyInstaller, Inno Setup, dpkg-deb) не запускаются - проверяются
 аргументы и тексты, которые им отдаются.
+
+Однофайловая portable-сборка Nuitka (без системного установщика):
+
+```bash
+python -m tools.pyencase make_nuitka_onefile
+```
+
+Готовый каталог `output/portable/` содержит один исполняемый файл и рядом папки из
+`[tool.pyencase.installer].vendor_data_dirs` (например, `vendor_tools`). Копируй весь
+каталог на USB-накопитель; сам файл приложения собран в режиме Nuitka `--onefile`.
+
 

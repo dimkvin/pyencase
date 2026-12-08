@@ -175,5 +175,3 @@ cython_debug/
 .pypirc
 
 /pytools/params.yaml
-
-.pyencase-backup
