@@ -295,3 +295,88 @@ def test_cli_uses_only_snapshot_and_git_patch_commands():
         assert exc.code == 2
     else:
         raise AssertionError("--no-backup должен быть удалён")
+
+
+
+def test_unpack_code_finds_hunk_by_context_after_line_offset(tmp_path: Path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text(
+        "inserted line 1\ninserted line 2\ndef calculate(value):\n"
+        "    first = value + 1\n    second = first * 2\n"
+        "    return second\n# end calculation\n",
+        encoding="utf-8",
+    )
+    patch = tmp_path / "offset.patch"
+    patch.write_text(
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n"
+        "@@ -1,5 +1,5 @@\n"
+        " def calculate(value):\n"
+        "     first = value + 1\n"
+        "     second = first * 2\n"
+        "-    return second\n+    return second + 1\n"
+        " # end calculation\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project, verbose=True) == 0
+    assert "return second + 1" in (project / "app.py").read_text(encoding="utf-8")
+    output = capsys.readouterr().out
+    assert "offset" in output.lower()
+
+
+def test_unpack_code_uses_fuzz_for_changed_outer_context(tmp_path: Path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text(
+        "BEFORE-1-CHANGED\nBEFORE-2\nBEFORE-3\nvalue = 1\n"
+        "AFTER-1\nAFTER-2\nAFTER-3-CHANGED\n",
+        encoding="utf-8",
+    )
+    patch = tmp_path / "fuzzy.patch"
+    patch.write_text(
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n"
+        "@@ -1,7 +1,7 @@\n"
+        " BEFORE-1\n BEFORE-2\n BEFORE-3\n"
+        "-value = 1\n+value = 2\n"
+        " AFTER-1\n AFTER-2\n AFTER-3\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project, verbose=True) == 0
+    assert "value = 2" in (project / "app.py").read_text(encoding="utf-8")
+    assert "fuzz" in capsys.readouterr().out.lower()
+
+
+def test_unpack_code_preserves_intentionally_empty_added_file(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    patch = tmp_path / "empty.patch"
+    patch.write_text(
+        "diff --git a/empty.txt b/empty.txt\n"
+        "new file mode 100644\n"
+        "index 0000000..e69de29\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project) == 0
+    assert (project / "empty.txt").is_file()
+    assert (project / "empty.txt").stat().st_size == 0
+
+
+def test_unpack_code_rejects_mismatched_git_and_file_header_paths(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside.txt"
+    patch = tmp_path / "mismatch.patch"
+    patch.write_text(
+        "diff --git a/safe.txt b/safe.txt\n"
+        "--- a/../outside.txt\n+++ b/../outside.txt\n"
+        "@@ -0,0 +1 @@\n+bad\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, project) == 1
+    assert not outside.exists()

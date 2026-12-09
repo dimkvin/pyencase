@@ -1,4 +1,4 @@
-"""Текстовый снимок проекта для ИИ и применение стандартных Git-патчей."""
+"""Текстовый снимок проекта для ИИ и применение unified diff через GNU patch."""
 
 from __future__ import annotations
 
@@ -412,14 +412,21 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
         elif line.startswith("copy to "):
             current_new = _path_from_patch(_decode_git_quoted_path(line[len("copy to ") :]))
         elif line.startswith("--- "):
-            if not found_git_header:
-                current_old = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="a/")
+            actual_old = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="a/")
+            if found_git_header and actual_old != current_old:
+                raise ValueError("путь в заголовке --- не совпадает с diff --git")
+            current_old = actual_old
         elif line.startswith("+++ "):
+            actual_new = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="b/")
+            if found_git_header and actual_new != current_new:
+                raise ValueError("путь в заголовке +++ не совпадает с diff --git")
+            current_new = actual_new
             if not found_git_header:
-                current_new = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="b/")
                 finish()
                 in_header = False
-        elif line.startswith("@@") or line.startswith("GIT binary patch") or line.startswith("Binary files "):
+        elif line.startswith("GIT binary patch") or line.startswith("Binary files "):
+            raise ValueError("бинарные патчи не поддерживаются текстовым транспортом")
+        elif line.startswith("@@"):
             in_header = False
 
     finish()
@@ -442,6 +449,72 @@ def _validate_patch_paths(root: Path, changes: list[PatchChange]) -> None:
             _target_path(root, relative)
 
 
+def _find_gnu_patch() -> tuple[str, str] | None:
+    """Ищет GNU patch (на macOS Homebrew обычно устанавливает его как gpatch)."""
+    for name in ("patch", "gpatch"):
+        executable = shutil.which(name)
+        if not executable:
+            continue
+        try:
+            result = subprocess.run(
+                [executable, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        version = result.stdout.decode("utf-8", errors="replace").splitlines()
+        first_line = version[0].strip() if version else ""
+        if result.returncode == 0 and first_line.startswith("GNU patch"):
+            return executable, first_line
+    return None
+
+
+def _run_gnu_patch(
+    executable: str,
+    patch_file: Path,
+    root: Path,
+    *,
+    dry_run: bool,
+    verbose: bool,
+) -> subprocess.CompletedProcess:
+    """Запускает GNU patch в неинтерактивном режиме с поиском по контексту."""
+    command = [
+        executable,
+        "--batch",
+        "--forward",
+        "--get=0",
+        "--fuzz=2",
+        "--remove-empty-files",
+        "--no-backup-if-mismatch",
+        "-p1",
+        "-d",
+        str(root),
+    ]
+    if dry_run:
+        command.append("--dry-run")
+    if verbose:
+        command.append("--verbose")
+    command.extend(["-i", str(patch_file)])
+
+    env = os.environ.copy()
+    env["PATCH_GET"] = "0"
+    env["PATCH_VERSION_CONTROL"] = "none"
+    return subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        check=False,
+    )
+
+
+def _patch_output(result: subprocess.CompletedProcess) -> str:
+    return (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
+
+
 def unpack_code(
     patch_path: Path | str,
     dest_path: Path | str = ".",
@@ -449,11 +522,11 @@ def unpack_code(
     dry_run: bool = False,
     verbose: bool = False,
 ) -> int:
-    """Проверяет или применяет стандартный Git Unified Diff через git apply."""
+    """Проверяет и применяет Git-style Unified Diff посредством GNU patch."""
     patch_file = Path(patch_path).resolve()
     root = Path(dest_path).resolve()
     action = "Проверка" if dry_run else "Применение"
-    print(f"[*] {action} Git-патча: {patch_file} -> {root}")
+    print(f"[*] {action} патча: {patch_file} -> {root}")
 
     if not root.is_dir():
         print(f"[!] Каталог проекта не найден: {root}")
@@ -461,53 +534,70 @@ def unpack_code(
     if not patch_file.is_file():
         print(f"[!] Файл патча не найден: {patch_file}")
         return 1
-    if shutil.which("git") is None:
-        print("[!] Git не найден в PATH. Установи Git и повтори команду.")
+
+    patch_tool = _find_gnu_patch()
+    if patch_tool is None:
+        print(
+            "[!] GNU patch не найден. Установи GNU patch и добавь его в PATH "
+            "(macOS Homebrew: gpatch)."
+        )
         return 1
+    executable, version = patch_tool
 
     try:
         patch = patch_file.read_bytes()
         changes = _parse_patch_changes(patch)
         _validate_patch_paths(root, changes)
     except (OSError, UnicodeError, ValueError) as exc:
-        print(f"[!] Патч отклонён до обращения к Git: {exc}")
+        print(f"[!] Патч отклонён до обращения к GNU patch: {exc}")
         return 1
 
     if verbose:
+        print(f"[*] {version}; fuzz=2")
         for change in changes:
             print(f"  {change.label}")
 
-    check_args = ["apply", "--check"]
-    if verbose:
-        check_args.append("--verbose")
-    check_args.append(str(patch_file))
-    check = _git(root, *check_args)
+    # Всегда сначала выполняем dry-run: GNU patch способен применить успешные
+    # hunks и оставить .rej для неудачных. Предварительная проверка не даёт
+    # обычной ошибке патча частично изменить проект.
+    check = _run_gnu_patch(executable, patch_file, root, dry_run=True, verbose=verbose)
+    check_output = _patch_output(check)
     if check.returncode:
-        print("[!] Git отклонил патч:")
-        print(_git_error(check))
+        print("[!] GNU patch не смог найти подходящий контекст:")
+        if check_output:
+            print(check_output)
         return 1
 
     if dry_run:
-        if verbose:
-            detail = (check.stdout + check.stderr).decode("utf-8", errors="replace").strip()
-            if detail:
-                print(detail)
+        if verbose and check_output:
+            print(check_output)
         print(f"[✓] Патч применим; затронуто файлов: {len(changes)}. Изменения не внесены.")
         return 0
 
-    apply_args = ["apply"]
-    if verbose:
-        apply_args.append("--verbose")
-    apply_args.append(str(patch_file))
-    applied = _git(root, *apply_args)
+    applied = _run_gnu_patch(executable, patch_file, root, dry_run=False, verbose=verbose)
+    applied_output = _patch_output(applied)
     if applied.returncode:
-        print("[!] Не удалось применить патч:")
-        print(_git_error(applied))
+        print("[!] GNU patch завершился с ошибкой:")
+        if applied_output:
+            print(applied_output)
         return 1
-    if verbose:
-        detail = (applied.stdout + applied.stderr).decode("utf-8", errors="replace").strip()
-        if detail:
-            print(detail)
+    if verbose and applied_output:
+        print(applied_output)
+
+    # -E нужен GNU patch для удаления файлов из Git-style diff без временных
+    # меток. Он также удаляет намеренно пустые результаты ADD/UPDATE/RENAME,
+    # поэтому восстанавливаем такие файлы, если после применения их не осталось.
+    try:
+        for change in changes:
+            if change.new_path is None:
+                continue
+            target = _target_path(root, change.new_path)
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.touch()
+    except OSError as exc:
+        print(f"[!] Патч применён, но не удалось восстановить пустой файл: {exc}")
+        return 1
 
     print(f"[✓] Патч применён; затронуто файлов: {len(changes)}")
     return 0

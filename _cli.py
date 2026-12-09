@@ -229,9 +229,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
 
     unpack_code_parser = subparsers.add_parser(
-        "unpack_code", help="проверить или применить стандартный Git Unified Diff"
+        "unpack_code", help="проверить или применить Unified Diff через GNU patch (по контексту, fuzz=2)"
     )
-    unpack_code_parser.add_argument("patch_file", type=Path, help="файл изменений в формате Git diff")
+    unpack_code_parser.add_argument("patch_file", type=Path, help="файл изменений в формате Git Unified Diff")
     unpack_code_parser.add_argument(
         "dest_dir",
         nargs="?",
@@ -240,7 +240,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="корень проекта, в который применить патч (по умолчанию - текущая директория)",
     )
     unpack_code_parser.add_argument(
-        "--dry-run", action="store_true", help="проверить применимость патча без изменения файлов"
+        "--dry-run", action="store_true", help="проверить применимость патча по контексту без изменения файлов"
     )
     unpack_code_parser.add_argument(
         "-v", "--verbose", action="store_true", help="вывести список затронутых файлов"
