@@ -104,11 +104,28 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
         ]
 
     if not positions:
-        raise ValueError(f"{path}: старый фрагмент не найден; снимок устарел или контекст изменился.")
-    if len(positions) > 1:
+        removed = {value for marker, value in body if marker == "-" and value.strip()}
+        hints = [index + 1 for index, value in enumerate(original_bodies) if value in removed]
+        if hints:
+            hint_text = (
+                " Отдельные удаляемые строки встречаются на строках: "
+                + ", ".join(str(line) for line in hints[:8])
+                + (", …" if len(hints) > 8 else ".")
+            )
+        else:
+            hint_text = " Ни одна удаляемая строка отдельно не совпала с файлом."
         raise ValueError(
-            f"{path}: старый фрагмент найден {len(positions)} раз; "
-            "добавь больше контекста, автоматический выбор запрещён."
+            f"{path}: старый фрагмент не найден; снимок устарел или контекст изменился.{hint_text} "
+            "Обнови снимок или уточни старый фрагмент."
+        )
+    if len(positions) > 1:
+        line_numbers = ", ".join(str(position + 1) for position in positions[:8])
+        if len(positions) > 8:
+            line_numbers += ", …"
+        raise ValueError(
+            f"{path}: старый фрагмент найден {len(positions)} раз "
+            f"(строки начала: {line_numbers}); добавь больше контекста, "
+            "автоматический выбор запрещён."
         )
 
     start = positions[0]
