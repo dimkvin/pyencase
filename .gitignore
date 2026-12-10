@@ -1,4 +1,7 @@
 # ---> Python
+# Локальные резервные копии pyencase.
+/.pyencase-backup/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

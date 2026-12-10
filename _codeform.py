@@ -148,6 +148,11 @@ def _collect_git_files(root: Path, output_path: Path) -> tuple[list[tuple[PurePo
             raise RuntimeError(f"Git вернул путь, который нельзя безопасно упаковать: {exc}") from exc
 
         path = root.joinpath(*relative.parts)
+        # Резервные копии не являются исходниками проекта для AI-снимка.
+        # Исключаем их и тогда, когда файлы уже отслеживаются Git.
+        if ".pyencase-backup" in relative.parts:
+            excluded += 1
+            continue
         if path.resolve(strict=False) == output_resolved:
             excluded += 1
             continue
