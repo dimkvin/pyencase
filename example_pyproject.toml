@@ -194,6 +194,11 @@ qt_translations = [
     # с исполняемым файлом
 ]
 
+# НЕОБЯЗАТЕЛЬНО ТОЛЬКО ДЛЯ make_nuitka_onefile НА WINDOWS:
+# onefile_binary_dirs = { "vendor_tools" = "DiskStreamTools" }
+# EXE и DLL из исходного каталога включаются в EXE через Nuitka Package Configuration.
+# Второе имя - папка, в которую они будут помещены в onefile runtime.
+
 # ---- нужна только команде convert_ui ----
 
 [tool.pyencase.convert_ui]

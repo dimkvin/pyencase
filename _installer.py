@@ -46,15 +46,13 @@ def _is_vendor_data_file(path: Path) -> bool:
     return not any(path.match(pattern) for pattern in _vendor_excludes())
 
 
-def _copy_vendor_data(destination_root: Path):
-    """Копия всех [tool.pyencase.installer].vendor_data_dirs (кроме
-    vendor_exclude/.git) под destination_root/<имя_папки>/... - заводской
-    образец, который сам проект досевает в свой per-user конфиг при первом
-    старте (это забота проекта, не installer'а - см. пример в
-    example_pyproject.toml)."""
-
+def _copy_vendor_data(destination_root: Path, *, exclude_dirs: set[str] | None = None):
+    """Copy vendor_data_dirs beside the app, except source dirs embedded in onefile."""
+    excluded = {Path(name).as_posix() for name in (exclude_dirs or set())}
     for dirname in _core.proj_conf["installer"].get("vendor_data_dirs") or []:
         source = Path(dirname)
+        if source.as_posix() in excluded:
+            continue
         if not source.is_dir():
             continue
 

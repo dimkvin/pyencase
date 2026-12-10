@@ -190,6 +190,52 @@ def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf
     assert not (portable / "vendor_tools" / "README.md").exists()
 
 
+def test_nuitka_onefile_embeds_configured_binary_dirs_without_sidecar(conf, monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    vendor = tmp_path / "vendor_tools"
+    vendor.mkdir()
+    (tmp_path / "src" / "my_app").mkdir(parents=True)
+    (vendor / "dd.exe").write_bytes(b"vendor-dd")
+    (vendor / "xz.exe").write_bytes(b"vendor-xz")
+    (vendor / "libxz.dll").write_bytes(b"vendor-dll")
+    conf.update({
+        "project_dir": str(tmp_path),
+        "output_dir": str(output),
+        "installer": {"vendor_data_dirs": ["vendor_tools"]},
+        "nuitka": {"python_flags": ["-m"], "onefile_binary_dirs": {"vendor_tools": "DiskStreamTools"}},
+    })
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(_compile, "_output_dir", lambda: output)
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
+    seen = {}
+
+    def fake_compile(entrypoint, *args):
+        seen["args"] = list(args)
+        config_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--user-package-configuration-file="))
+        config_text = Path(config_arg).read_text(encoding="utf-8")
+        stage = Path(entrypoint) / "__pyencase_onefile_payload_0"
+        assert (stage / "dd.exe").read_bytes() == b"vendor-dd"
+        assert (stage / "xz.exe").read_bytes() == b"vendor-xz"
+        assert (stage / "libxz.dll").read_bytes() == b"vendor-dll"
+        assert "executable: 'yes'" in config_text
+        assert "suffixes:" in config_text and "'dll'" in config_text
+        output_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-dir="))
+        filename = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-filename="))
+        seen["filename"] = filename
+        target = Path(output_arg) / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"windows-onefile")
+        return True
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", fake_compile)
+    assert _compile.pack_from_nuitka_onefile() is True
+    portable = output / "portable"
+    assert (portable / seen["filename"]).is_file()
+    assert not (portable / "vendor_tools").exists()
+    assert not (tmp_path / "src" / "my_app" / "__pyencase_onefile_payload_0").exists()
+    assert not (portable / "pyencase-onefile-binaries.nuitka-package.config.yml").exists()
+
+
 def test_nuitka_onefile_preserves_windows_icon_and_console_options(conf, monkeypatch, tmp_path):
     conf["output_dir"] = str(tmp_path / "output")
     monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
