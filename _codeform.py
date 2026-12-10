@@ -214,6 +214,72 @@ def _line_ending(content: str) -> str:
     return "LF"
 
 
+def _snapshot_digest(files: list[tuple[PurePosixPath, Path, str]]) -> str:
+    """Stable SHA-256 of the included relative paths and exact UTF-8 contents."""
+    digest = hashlib.sha256(b"PYENCASE SNAPSHOT CONTENTS 1\0")
+    for relative, _path, content in files:
+        name = relative.as_posix().encode("utf-8")
+        data = content.encode("utf-8")
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def _snapshot_git_state(repo_root: Path, output_path: Path) -> tuple[str, str, bool]:
+    """Return branch, HEAD and repository dirty state, excluding the snapshot output itself."""
+    branch_result = _git(repo_root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    head_result = _git(repo_root, "rev-parse", "--verify", "HEAD")
+    if head_result.returncode == 0:
+        head = head_result.stdout.decode("ascii", errors="replace").strip()
+    elif branch_result.returncode == 0:
+        head = "UNBORN"
+    else:
+        raise RuntimeError("Не удалось определить Git HEAD: " + _git_error(head_result))
+
+    branch = (
+        branch_result.stdout.decode("utf-8", errors="replace").strip()
+        if branch_result.returncode == 0 else "DETACHED"
+    )
+    if head == "UNBORN" and not branch:
+        branch = "UNBORN"
+
+    status = _git(repo_root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if status.returncode:
+        raise RuntimeError("Не удалось определить состояние Git worktree: " + _git_error(status))
+
+    try:
+        output_relative = output_path.resolve(strict=False).relative_to(repo_root.resolve()).as_posix()
+        output_bytes = os.fsencode(output_relative)
+    except ValueError:
+        output_bytes = None
+
+    records = status.stdout.split(b"\0")
+    index = 0
+    dirty = False
+    while index < len(records):
+        record = records[index]
+        index += 1
+        if not record:
+            continue
+        if len(record) < 4 or record[2:3] != b" ":
+            # Неизвестный формат статуса трактуем консервативно как dirty.
+            dirty = True
+            break
+        state = record[:2]
+        paths = [record[3:]]
+        if b"R" in state or b"C" in state:
+            if index < len(records) and records[index]:
+                paths.append(records[index])
+                index += 1
+        if output_bytes is None or any(path != output_bytes for path in paths):
+            dirty = True
+            break
+
+    return branch or "UNBORN", head, dirty
+
+
 def _snapshot_separator(files: list[tuple[PurePosixPath, Path, str]]) -> str:
     digest = hashlib.sha256()
     for relative, _path, content in files:
@@ -247,11 +313,15 @@ def pack_code(root_path: Path | str = ".", output_path: Path | str = OUTPUT_FILE
             raise RuntimeError(
                 "Каталог не принадлежит Git-репозиторию. pyencase не выполняет git init.\n" + _git_error(top)
             )
+        top_bytes = top.stdout[:-1] if top.stdout.endswith(b"\n") else top.stdout
+        repo_root = Path(os.fsdecode(top_bytes)).resolve()
         files, excluded, binary = _collect_git_files(root, output)
         if not files:
             print("[!] Не найдено текстовых файлов для снимка")
             return 1
 
+        git_branch, git_head, worktree_dirty = _snapshot_git_state(repo_root, output)
+        snapshot_id = _snapshot_digest(files)
         separator = _snapshot_separator(files)
         tree = _generate_tree(files)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -259,6 +329,10 @@ def pack_code(root_path: Path | str = ".", output_path: Path | str = OUTPUT_FILE
             stream.write(f"{_SNAPSHOT_HEADER}\n")
             stream.write(f"PROJECT: {root.name}\n")
             stream.write(f"GENERATED: {datetime.now().astimezone().isoformat(timespec='seconds')}\n")
+            stream.write(f"GIT_BRANCH: {git_branch}\n")
+            stream.write(f"GIT_HEAD: {git_head}\n")
+            stream.write(f"WORKTREE_DIRTY: {'yes' if worktree_dirty else 'no'}\n")
+            stream.write(f"SNAPSHOT_ID: sha256:{snapshot_id}\n")
             stream.write(f"FILES: {len(files)}\n")
             stream.write(f"SEPARATOR: {separator}\n\n")
             stream.write("=== PROJECT TREE ===\n")
