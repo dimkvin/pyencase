@@ -479,7 +479,7 @@ def _find_gnu_patch() -> tuple[str, str] | None:
 
 def _run_gnu_patch(
     executable: str,
-    patch_file: Path,
+    patch_data: bytes,
     root: Path,
     *,
     dry_run: bool,
@@ -502,13 +502,14 @@ def _run_gnu_patch(
         command.append("--dry-run")
     if verbose:
         command.append("--verbose")
-    command.extend(["-i", str(patch_file)])
+    command.extend(["-i", "-"])
 
     env = os.environ.copy()
     env["PATCH_GET"] = "0"
     env["PATCH_VERSION_CONTROL"] = "none"
     return subprocess.run(
         command,
+        input=patch_data,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -527,7 +528,7 @@ def unpack_code(
     dry_run: bool = False,
     verbose: bool = False,
 ) -> int:
-    """Проверяет и применяет Git-style Unified Diff посредством GNU patch."""
+    """Проверяет и применяет Git Diff или упрощённый Context Diff."""
     patch_file = Path(patch_path).resolve()
     root = Path(dest_path).resolve()
     action = "Проверка" if dry_run else "Применение"
@@ -550,22 +551,31 @@ def unpack_code(
     executable, version = patch_tool
 
     try:
+        from ._contextdiff import is_context_diff, normalize_context_diff
+
         patch = patch_file.read_bytes()
         changes = _parse_patch_changes(patch)
         _validate_patch_paths(root, changes)
+        context_format = is_context_diff(patch)
+        if context_format:
+            patch = normalize_context_diff(patch, root, changes)
+            changes = _parse_patch_changes(patch)
+            _validate_patch_paths(root, changes)
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"[!] Патч отклонён до обращения к GNU patch: {exc}")
         return 1
 
     if verbose:
         print(f"[*] {version}; fuzz=2")
+        if context_format:
+            print("[*] Context Diff разрешён в Git Unified Diff по точным совпадениям.")
         for change in changes:
             print(f"  {change.label}")
 
     # Всегда сначала выполняем dry-run: GNU patch способен применить успешные
     # hunks и оставить .rej для неудачных. Предварительная проверка не даёт
     # обычной ошибке патча частично изменить проект.
-    check = _run_gnu_patch(executable, patch_file, root, dry_run=True, verbose=verbose)
+    check = _run_gnu_patch(executable, patch, root, dry_run=True, verbose=verbose)
     check_output = _patch_output(check)
     if check.returncode:
         print("[!] GNU patch не смог найти подходящий контекст:")
@@ -579,7 +589,7 @@ def unpack_code(
         print(f"[✓] Патч применим; затронуто файлов: {len(changes)}. Изменения не внесены.")
         return 0
 
-    applied = _run_gnu_patch(executable, patch_file, root, dry_run=False, verbose=verbose)
+    applied = _run_gnu_patch(executable, patch, root, dry_run=False, verbose=verbose)
     applied_output = _patch_output(applied)
     if applied.returncode:
         print("[!] GNU patch завершился с ошибкой:")
