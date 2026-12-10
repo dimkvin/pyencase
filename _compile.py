@@ -233,13 +233,107 @@ def _fingerprint_path() -> Path:
     return dist.with_name(dist.name + FINGERPRINT_SUFFIX)
 
 
-def pack_from_nuitka_onefile() -> bool:
-    """Build a portable Nuitka onefile folder without creating an OS installer.
+def _prepare_onefile_binary_dirs(output_dir: Path):
+    """Stage Windows EXEs/DLLs in the package and create Nuitka collection rules."""
+    conf = _core.proj_conf
+    configured = (conf.get("nuitka") or {}).get("onefile_binary_dirs") or {}
+    if not isinstance(configured, dict):
+        raise ValueError("[tool.pyencase.nuitka].onefile_binary_dirs должен быть TOML-словарём.")
+    if not configured:
+        return [], set(), [], None
+    if current_platform().name != "windows":
+        raise ValueError("onefile_binary_dirs пока поддерживается только для Windows EXE/DLL.")
 
-    The application itself is a single executable in output/portable/. Configured
-    vendor_data_dirs (for example DiskStream/vendor_tools) are copied beside it,
-    because external command-line tools must remain discoverable next to the file.
-    """
+    package_name = str(conf["modname"])
+    package_dir = Path(str(conf["src_path"])) / package_name
+    if not package_dir.is_dir():
+        raise FileNotFoundError(f"Не найдена папка Python-пакета для onefile_binary_dirs: {package_dir}")
+
+    options: list[str] = []
+    embedded_sources: set[str] = set()
+    staged_dirs: list[Path] = []
+    escaped_package_name = package_name.replace("'", "''")
+    config_entries = ["---", f"- module-name: '{escaped_package_name}'", "  dlls:"]
+    config_path = output_dir / "pyencase-onefile-binaries.nuitka-package.config.yml"
+    try:
+        for index, (source_value, target_value) in enumerate(configured.items()):
+            source_name = str(source_value).replace("\\", "/").strip()
+            target_name = str(target_value).replace("\\", "/").strip()
+            source = Path(source_name)
+            target = Path(target_name)
+            if (
+                not source_name or source.is_absolute() or ".." in source.parts
+                or re.match(r"^[A-Za-z]:", source_name)
+            ):
+                raise ValueError(f"Недопустимый исходный каталог onefile_binary_dirs: {source_value!r}")
+            if (
+                not target_name or target.is_absolute() or ".." in target.parts
+                or target_name.startswith("/") or re.match(r"^[A-Za-z]:", target_name)
+            ):
+                raise ValueError(f"Недопустимый путь внутри onefile_binary_dirs: {target_value!r}")
+            if not source.is_dir():
+                raise FileNotFoundError(f"Каталог onefile_binary_dirs не найден: {source}")
+
+            stage_name = f"__pyencase_onefile_payload_{index}"
+            staged = package_dir / stage_name
+            if staged.exists():
+                raise FileExistsError(f"Временный каталог сборки уже существует: {staged}")
+            staged.mkdir(parents=True)
+            staged_dirs.append(staged)
+
+            binaries = [
+                path for path in source.rglob("*")
+                if path.is_file() and path.suffix.casefold() in {".exe", ".dll"}
+            ]
+            if not binaries or not any(path.suffix.casefold() == ".exe" for path in binaries):
+                raise ValueError(f"В {source} не найдено ни одного .exe для onefile_binary_dirs.")
+            seen_names: set[str] = set()
+            for binary in binaries:
+                name = binary.name.casefold()
+                if name in seen_names:
+                    raise ValueError(f"Повторяющееся имя бинарника в {source}: {binary.name}")
+                seen_names.add(name)
+                shutil.copy2(binary, staged / binary.name)
+
+            quoted_stage = stage_name.replace("'", "''")
+            quoted_target = (Path("output_dir") / target).as_posix().replace("'", "''")
+            config_entries.extend([
+                "    - from_filenames:",
+                f"        relative_path: '{quoted_stage}'",
+                "        prefixes:",
+                "          - ''",
+                "        suffixes:",
+                "          - 'exe'",
+                "        executable: 'yes'",
+                f"      dest_path: '{quoted_target}'",
+                "    - from_filenames:",
+                f"        relative_path: '{quoted_stage}'",
+                "        prefixes:",
+                "          - ''",
+                "        suffixes:",
+                "          - 'dll'",
+                f"      dest_path: '{quoted_target}'",
+            ])
+            embedded_sources.add(source.as_posix())
+
+        config_path.write_text("\n".join(config_entries) + "\n", encoding="utf-8")
+        options.append(f"--user-package-configuration-file={config_path}")
+        return options, embedded_sources, staged_dirs, config_path
+    except Exception:
+        for staged in reversed(staged_dirs):
+            shutil.rmtree(staged, ignore_errors=True)
+        raise
+
+
+def _cleanup_onefile_binary_dirs(staged_dirs: list[Path], config_path: Path | None) -> None:
+    for staged in reversed(staged_dirs):
+        shutil.rmtree(staged, ignore_errors=True)
+    if config_path is not None:
+        config_path.unlink(missing_ok=True)
+
+
+def pack_from_nuitka_onefile() -> bool:
+    """Build a portable Nuitka onefile executable with configured binary payloads."""
     conf = _core.proj_conf
     nuitka = conf.get("nuitka") or {}
     build_platform = current_platform()
@@ -291,28 +385,32 @@ def pack_from_nuitka_onefile() -> bool:
         if option != "--standalone" and not option.startswith("--mode=app-dist")
     )
 
+    embedded_options, embedded_vendor_dirs, staged_dirs, config_path = _prepare_onefile_binary_dirs(output_dir)
+    compile_args.extend(embedded_options)
     executable = output_dir / build_platform.build_executable_name(conf["homename"], conf["version"])
-    if executable.exists():
-        executable.unlink()
-    if not nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args):
-        return False
-    if not executable.is_file():
-        shell.print(
-            f"Nuitka завершилась без ошибки, но portable-бинарник не найден: {executable}",
-            shell.palette.BIRed,
-            shell.fillers.warning,
-        )
-        return False
+    try:
+        if executable.exists():
+            executable.unlink()
+        if not nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args):
+            return False
+        if not executable.is_file():
+            shell.print(
+                f"Nuitka завершилась без ошибки, но portable-бинарник не найден: {executable}",
+                shell.palette.BIRed,
+                shell.fillers.warning,
+            )
+            return False
+    finally:
+        _cleanup_onefile_binary_dirs(staged_dirs, config_path)
 
     from ._installer import _copy_vendor_data
 
-    # These are generated payload files, not user data. Remove stale copies before
-    # copying the current vendor_data_dirs into the portable folder.
+    # Embedded tools must not also be copied beside the onefile executable.
     for dirname in (conf.get("installer") or {}).get("vendor_data_dirs") or []:
         stale = output_dir / dirname
         if stale.is_dir():
             shutil.rmtree(stale)
-    _copy_vendor_data(output_dir)
+    _copy_vendor_data(output_dir, exclude_dirs=embedded_vendor_dirs)
     shell.print(f"Готово: portable onefile-сборка в {output_dir}", shell.palette.BIGreen, shell.fillers.caption)
     return True
 
