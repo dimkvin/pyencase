@@ -273,8 +273,9 @@ Git submodules автоматически не раскрывается. Есл�
 pyencase pack_code
 # приложить project_dump.txt к агенту вместе с постоянным промптом ниже
 # сохранить ответ агента в changes.patch
-pyencase unpack_code changes.patch --dry-run --report ../patch-report.json
-pyencase unpack_code changes.patch --report ../patch-report.json
+pyencase unpack_code changes.patch --dry-run
+# если проверка прошла:
+pyencase unpack_code changes.patch
 ```
 
 `unpack_code` принимает обычный Git-style Unified Diff и упрощённый **Context Diff** без
@@ -291,16 +292,20 @@ pyencase unpack_code changes.patch --report ../patch-report.json
 При отказе Git Unified Diff отчёт показывает номер hunk, строку, указанную GNU patch,
 и точные совпадения старого фрагмента и отдельных удаляемых строк в текущем файле.
 Это подсказки для исправления патча; исходный вывод GNU patch тоже сохраняется.
-Если у агента уже есть исходный патч, передай ему только текст из команды:
+#### Если dry-run отклонил патч
 
-```bash
-pyencase patch_feedback changes.patch changes.patch.report.json
-```
+1. Выполни `pyencase patch_feedback changes.patch changes.patch.report.json`. Если
+   отчёт получил другое имя, подставь путь, который напечатал `unpack_code`.
+   Команда сверит SHA-256 и покажет диагностику и указанные в отчёте фрагменты.
+2. Отправь вывод в тот же чат и попроси вернуть **полный исправленный патч**.
+   Если агенту недоступен исходный патч, приложи его.
+3. Сохрани ответ как `changes-fixed.patch`. Проверь и примени:
 
-Команда сверяет SHA-256 и выводит диагностику и указанные в отчёте hunks. Если отчёт
-не указывает точный фрагмент, выводится только диагностика. Если исходного патча
-у агента нет, приложи его. Получив полный исправленный патч, повтори `unpack_code --dry-run`.
-Автоматического вызова ИИ нет.
+   ```bash
+   pyencase unpack_code changes-fixed.patch --dry-run && pyencase unpack_code changes-fixed.patch
+   ```
+
+Если повторная проверка не прошла, используй отчёт от `changes-fixed.patch`.
 При `apply_failed` сначала проверь `git status` и фактические файлы: запись могла начаться;
 не запускай тот же патч повторно вслепую.
 
