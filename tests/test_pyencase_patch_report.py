@@ -259,7 +259,9 @@ def test_feedback_rejects_invalid_context(tmp_path: Path, monkeypatch, capsys, s
     monkeypatch.chdir(tmp_path)
     output = tmp_path / "feedback.md"
 
-    assert patch_feedback(patch, report_path, output_path=output, context=selection) == 1
+    assert patch_feedback(
+        patch, report_path, output_path=output, context=("app.py", "1", "1"), contexts=(selection,),
+    ) == 1
 
     assert message in capsys.readouterr().out
     assert not output.exists()

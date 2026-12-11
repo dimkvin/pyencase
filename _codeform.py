@@ -868,6 +868,7 @@ def patch_feedback(
     *,
     output_path: Path | None = None,
     context: Sequence[str] | None = None,
+    contexts: Sequence[Sequence[str]] = (),
 ) -> int:
     """Выводит диагностику, hunks и явно запрошенные строки исходника."""
     try:
@@ -884,7 +885,8 @@ def patch_feedback(
         diagnostics = report.get("diagnostics")
         if not isinstance(diagnostics, list) or not diagnostics or not all(isinstance(item, dict) for item in diagnostics):
             raise ValueError("отчёт не содержит диагностики.")
-        source_context = _feedback_source_context(context) if context is not None else None
+        selections = (context, *contexts) if context is not None else contexts
+        source_contexts = [_feedback_source_context(selection) for selection in selections]
     except (OSError, ValueError) as exc:
         print(f"[!] Не удалось собрать обратную связь: {exc}")
         return 1
@@ -909,8 +911,7 @@ def patch_feedback(
     else:
         lines.extend(["", "Отчёт не указывает однозначный фрагмент патча."])
 
-    if source_context is not None:
-        label, excerpt = source_context
+    for label, excerpt in source_contexts:
         lines.extend(["", f"Текущий исходник: {label}.", *_feedback_code_block(excerpt)])
 
     feedback = "\n".join(lines) + "\n"

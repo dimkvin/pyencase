@@ -256,8 +256,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     feedback_parser.add_argument("report_file", type=Path, help="JSON-отчёт unpack_code со статусом rejected")
     feedback_parser.add_argument("--output", type=Path, help="сохранить обратную связь в новый Markdown-файл")
     feedback_parser.add_argument(
-        "--context", nargs=3, metavar=("FILE", "FIRST", "LAST"),
-        help="добавить строки FIRST–LAST из FILE относительно текущего каталога",
+        "--context", action="append", nargs=3, metavar=("FILE", "FIRST", "LAST"),
+        help="добавить строки FIRST–LAST из FILE относительно текущего каталога; можно повторять",
     )
 
     vsix_parser = subparsers.add_parser(
@@ -460,7 +460,9 @@ def _dispatch(argv: list[str]) -> int:
             )
 
         case "patch_feedback":
-            return patch_feedback(args.patch_file, args.report_file, output_path=args.output, context=args.context)
+            return patch_feedback(
+                args.patch_file, args.report_file, output_path=args.output, contexts=args.context or (),
+            )
 
         case "help" | "HELP" | "НЕГР":
             parser.print_help()

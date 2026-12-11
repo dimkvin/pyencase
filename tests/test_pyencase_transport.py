@@ -103,11 +103,17 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
             assert "Текущий исходник:" not in feedback
             _pyencase(project, *feedback_args, expected_code=1)
             assert feedback_path.read_text(encoding="utf-8") == feedback
-            output = _pyencase(project, *feedback_args[:-2], "--context", "app.py", "2", "2")
-            source = output.split("Текущий исходник:", 1)[1]
-            assert "app.py, строки 2–2" in source
-            assert "без перевода строки" in source
-            assert "\n    return 9\n" in source
-            assert "def value" not in source
+            (project / "config.py").write_text("private = 1\nshown = 2\n", encoding="utf-8")
+            output = _pyencase(
+                project, *feedback_args[:-2], "--context", "app.py", "2", "2", "--context", "config.py", "2", "2",
+            )
+            _, app_context, config_context = output.split("Текущий исходник:")
+            assert "app.py, строки 2–2" in app_context
+            assert "без перевода строки" in app_context
+            assert "\n    return 9\n" in app_context
+            assert "def value" not in app_context
+            assert "config.py, строки 2–2" in config_context
+            assert "\nshown = 2\n" in config_context
+            assert "private" not in config_context
 
     assert not list(project.glob("*.rej"))
