@@ -1,0 +1,7 @@
+# pyencase
+
+- Пакет лежит прямо в корне репозитория (`package-dir = { pyencase = "." }`). Используй относительные импорты: установленная команда `pyencase` и `python -m tools.pyencase` из проекта с сабмодулем запускают один код. Команды сборки выполняй из корня собираемого проекта, рядом с его `pyproject.toml`.
+- Пакет требует Python 3.11+, но лаунчер должен запускаться на системном Python 3.8. Список файлов лаунчера — в `[tool.ruff.per-file-target-version]` в `pyproject.toml`. Не импортируй код для 3.11+ из `__init__.py` или до передачи управления из `_bootstrap.py` в `_cli.py`.
+- Для новой команды `_cli.py` проверь уровень подготовки в `_bootstrap.py`: незарегистрированная команда пропускает подготовку окружения. Для сборки из исходников проверь `BUILDS_FROM_SOURCES`: этот набор включает генерацию Qt-файлов перед сборкой. `installer` работает с готовой сборкой.
+- Из корня: `python -m pytest` (для полного прогона нужны `pytest`, `PySide6`, Git и GNU patch). Для транспорта: `python -m pytest tests/test_pyencase_transport.py tests/test_pyencase_patch_report.py`. `tests/conftest.py` загружает текущий checkout под именем `pyencase`, поэтому устанавливать пакет для тестов не нужно.
+- `pack_code` читает рабочее дерево, поэтому `GIT_HEAD` не определяет содержимое снимка. Исключай `.pyencase-backup` даже для отслеживаемых файлов. Для Unified Diff используй `git diff --unified=3`; проверяй его на исходной базе через `unpack_code --dry-run`. При `apply_failed` сначала проверь рабочее дерево: GNU patch мог применить часть изменений.
