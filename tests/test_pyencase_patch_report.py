@@ -9,7 +9,7 @@ import pytest
 
 from pyencase import _codeform
 from pyencase._cli import _build_arg_parser
-from pyencase._codeform import unpack_code
+from pyencase._codeform import patch_feedback, unpack_code
 
 
 def _context_patch(path: Path, body: str) -> Path:
@@ -92,7 +92,7 @@ def test_unpack_code_parser_accepts_report_path():
     assert args.report == Path("report.json")
 
 
-def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path):
+def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys):
     project = tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
@@ -129,6 +129,14 @@ def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path):
     assert "Hunk #2 FAILED" in summary["message"]
     assert target.read_bytes() == stale
     assert first.read_bytes() == b"value = 1\n"
+
+    capsys.readouterr()
+    assert patch_feedback(patch, report_path) == 0
+    feedback = capsys.readouterr().out
+    assert "-last = 1" in feedback
+    assert '"line_hints":[14]' in feedback
+    assert "-first = 1" not in feedback
+    assert "-value = 1" not in feedback
 
 
 @pytest.mark.parametrize(
@@ -181,3 +189,43 @@ def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, m
         assert diagnostics[0]["matching_lines"] == [1, 3]
     else:
         assert len(diagnostics) == 1
+
+
+def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):
+    (tmp_path / "app.py").write_text("first = 1\nlast = 9\n", encoding="utf-8")
+    patch = _context_patch(tmp_path, "-first = 1\n+first = 2\n@@\n-last = 1\n+last = 2\n")
+    report_path = tmp_path / "report.json"
+    assert unpack_code(patch, tmp_path, dry_run=True, report_path=report_path) == 1
+    capsys.readouterr()
+
+    assert patch_feedback(patch, report_path) == 0
+
+    feedback = capsys.readouterr().out
+    assert '"hunks":[2]' in feedback
+    assert "@@\n-last = 1\n+last = 2\n" in feedback
+    assert "-first = 1" not in feedback
+
+
+@pytest.mark.parametrize(
+    ("status", "correct_hash", "exit_code", "message"),
+    [
+        ("rejected", False, 1, "SHA-256 патча не совпадает"),
+        ("apply_failed", True, 1, "сначала проверь рабочее дерево"),
+        ("rejected", True, 0, "не указывает однозначный фрагмент"),
+    ],
+)
+def test_feedback_does_not_guess_a_fragment(tmp_path: Path, capsys, status, correct_hash, exit_code, message):
+    patch = _context_patch(tmp_path, "-old\n+new\n")
+    report_path = tmp_path / "report.json"
+    report_path.write_text(json.dumps({
+        "schema": "pyencase.patch-report.v1",
+        "status": status,
+        "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest() if correct_hash else "incorrect",
+        "diagnostics": [{"code": "invalid_patch", "message": "Broken patch"}],
+    }), encoding="utf-8")
+
+    assert patch_feedback(patch, report_path) == exit_code
+
+    feedback = capsys.readouterr().out
+    assert message in feedback
+    assert "-old" not in feedback

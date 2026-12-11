@@ -30,6 +30,8 @@ _SNAPSHOT_HEADER = "PYENCASE SNAPSHOT: 1"
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _UNIFIED_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _FAILED_HUNK = re.compile(r"Hunk #([0-9]+) FAILED at ([0-9]+)\.")
+_PATCH_SECTION = re.compile(rb"(?m)(?=^diff --git )")
+_PATCH_HUNK = re.compile(rb"(?m)(?=^@@(?: |\r?$))")
 
 
 @dataclass(frozen=True)
@@ -640,7 +642,7 @@ def _old_hunk_lines(hunk: bytes) -> list[tuple[bytes, bool]]:
 def _git_diff_diagnostics(
     root: Path, patch: bytes, changes: list[PatchChange], stdout: bytes,
 ) -> list[dict]:
-    sections = re.split(rb"(?m)(?=^diff --git )", patch)[1:]
+    sections = _PATCH_SECTION.split(patch)[1:]
     if len(sections) != len(changes):
         return []
 
@@ -671,7 +673,7 @@ def _git_diff_diagnostics(
         if path is None:
             continue
         if not hunks:
-            hunks = re.split(rb"(?m)(?=^@@ )", sections[section_index])[1:]
+            hunks = _PATCH_HUNK.split(sections[section_index])[1:]
             try:
                 target = _target_path(root, path)
                 if not target.is_file():
@@ -747,6 +749,78 @@ def _write_unpack_report(
         destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
         print(f"[!] Не удалось записать JSON-отчёт {report_path}: {exc}")
+
+
+def _feedback_excerpts(patch: bytes, diagnostics: list[dict]) -> list[str]:
+    try:
+        changes = _parse_patch_changes(patch)
+    except ValueError:
+        return []
+    sections = _PATCH_SECTION.split(patch)[1:]
+    if len(sections) != len(changes):
+        return []
+
+    requested: dict[str, set[int]] = {}
+    for diagnostic in diagnostics:
+        path = diagnostic.get("path")
+        hunks = diagnostic.get("hunks", [diagnostic.get("hunk")])
+        if isinstance(path, str) and isinstance(hunks, list):
+            requested.setdefault(path, set()).update(
+                number for number in hunks if type(number) is int and number > 0
+            )
+
+    paths = [{str(path) for path in (change.old_path, change.new_path) if path is not None} for change in changes]
+    unique_paths = {path for path in requested if sum(path in names for names in paths) == 1}
+    excerpts = []
+    for section, names in zip(sections, paths, strict=True):
+        numbers = {number for path in names & unique_paths for number in requested[path]}
+        if not numbers:
+            continue
+        header, *hunks = _PATCH_HUNK.split(section)
+        selected = [body for number, body in enumerate(hunks, 1) if number in numbers]
+        if selected:
+            excerpts.append((header + b"".join(selected)).decode("utf-8", errors="backslashreplace"))
+    return excerpts
+
+
+def patch_feedback(patch_path: Path, report_path: Path) -> int:
+    """Печатает диагностику и только те hunks, которые однозначно указаны в отчёте."""
+    try:
+        patch = patch_path.read_bytes()
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if not isinstance(report, dict) or report.get("schema") != "pyencase.patch-report.v1":
+            raise ValueError("ожидался отчёт pyencase.patch-report.v1.")
+        if report.get("patch_sha256") != hashlib.sha256(patch).hexdigest():
+            raise ValueError("SHA-256 патча не совпадает с отчётом.")
+        if report.get("status") == "apply_failed":
+            raise ValueError("запись могла начаться; сначала проверь рабочее дерево и git status.")
+        if report.get("status") != "rejected":
+            raise ValueError("для обратной связи нужен отчёт со статусом rejected.")
+        diagnostics = report.get("diagnostics")
+        if not isinstance(diagnostics, list) or not diagnostics or not all(isinstance(item, dict) for item in diagnostics):
+            raise ValueError("отчёт не содержит диагностики.")
+    except (OSError, ValueError) as exc:
+        print(f"[!] Не удалось собрать обратную связь: {exc}")
+        return 1
+
+    print(f"Патч отклонён. SHA-256 исходного патча: {report['patch_sha256']}.")
+    print("Исправь только указанные изменения в исходном патче и верни новый полный патч.")
+    print("Если исходного патча нет в переписке, запроси его.\n")
+    print("Диагностика:")
+    for diagnostic in diagnostics:
+        print(json.dumps(diagnostic, ensure_ascii=False, separators=(",", ":")))
+
+    excerpts = _feedback_excerpts(patch, diagnostics)
+    if excerpts:
+        print("\nФрагменты исходного патча (номера hunks относятся к полному патчу):")
+        for excerpt in excerpts:
+            fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", excerpt)), default=0))
+            print(f"{fence}diff")
+            print(excerpt, end="" if excerpt.endswith("\n") else "\n")
+            print(fence)
+    else:
+        print("\nОтчёт не указывает однозначный фрагмент патча.")
+    return 0
 
 
 def unpack_code(

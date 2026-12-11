@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,11 +16,16 @@ def _git(project: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "-c", "core.autocrlf=false", *args], cwd=project)
 
 
-def _pyencase(project: Path, *args: str, expected_code: int = 0) -> None:
+def _pyencase(project: Path, *args: str, expected_code: int = 0) -> str:
     result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), *args], cwd=project, capture_output=True, check=False,
+        [sys.executable, str(ENTRYPOINT), *args],
+        cwd=project,
+        capture_output=True,
+        check=False,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert result.returncode == expected_code, (result.stdout, result.stderr)
+    return result.stdout.decode("utf-8")
 
 
 @pytest.mark.parametrize("patch_format", ["git_diff", "context_diff"])
@@ -80,5 +86,9 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
         assert data["files"] == [{"operation": "UPDATE", "old_path": "app.py", "new_path": "app.py"}]
         assert bool(data["diagnostics"]) == (status == "rejected")
         assert target.read_bytes() == expected
+        if status == "rejected":
+            feedback = _pyencase(project, "patch_feedback", str(patch), str(report))
+            assert expected_hash in feedback
+            assert "-    return 1" in feedback
 
     assert not list(project.glob("*.rej"))

@@ -55,6 +55,7 @@ COMMAND_LEVELS = {
     "НЕГР": LEVEL_NONE,
     "pack_code": LEVEL_NONE,
     "unpack_code": LEVEL_NONE,
+    "patch_feedback": LEVEL_NONE,
     "screenshot": LEVEL_NONE,
     "vsix": LEVEL_NONE,
     "sync": LEVEL_SUBMODULES,

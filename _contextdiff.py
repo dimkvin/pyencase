@@ -20,11 +20,13 @@ class ContextDiffError(ValueError):
         *,
         path: str | None = None,
         line_numbers: list[int] | None = None,
+        hunks: list[int] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.path = path
         self.line_numbers = line_numbers or []
+        self.hunks = hunks or []
 
     def to_report(self) -> dict:
         result = {"code": self.code, "message": str(self)}
@@ -33,6 +35,8 @@ class ContextDiffError(ValueError):
         if self.line_numbers:
             key = "line_hints" if self.code == "context_not_found" else "matching_lines"
             result[key] = self.line_numbers
+        if self.hunks:
+            result["hunks"] = self.hunks
         return result
 
 
@@ -112,7 +116,7 @@ def _preferred_ending(lines: list[str], start: int, end: int) -> str:
     return "\n"
 
 
-def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
+def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]], number: int):
     old = [value for marker, value in body if marker in " -"]
     original_bodies = [_line_parts(line)[0] for line in original]
 
@@ -123,6 +127,7 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
                 f"{path}: hunk не содержит старого текста или контекста; "
                 "добавь несколько неизменённых строк для привязки.",
                 path=path,
+                hunks=[number],
             )
         positions = [0]
     else:
@@ -148,6 +153,7 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
             "Обнови снимок или уточни старый фрагмент.",
             path=path,
             line_numbers=hints[:8],
+            hunks=[number],
         )
     if len(positions) > 1:
         line_numbers = ", ".join(str(position + 1) for position in positions[:8])
@@ -160,6 +166,7 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
             "автоматический выбор запрещён.",
             path=path,
             line_numbers=[position + 1 for position in positions[:8]],
+            hunks=[number],
         )
 
     start = positions[0]
@@ -196,7 +203,10 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
 
 def _apply_update(path: str, source: str, hunks: list[list[tuple[str, str]]]) -> str:
     original = source.splitlines(keepends=True)
-    located = [_locate_hunk(path, original, hunk) for hunk in hunks]
+    located = [
+        (*_locate_hunk(path, original, hunk, number), number)
+        for number, hunk in enumerate(hunks, 1)
+    ]
     ordered = sorted(located, key=lambda item: item[0])
     for index in range(1, len(ordered)):
         previous, current = ordered[index - 1], ordered[index]
@@ -209,10 +219,11 @@ def _apply_update(path: str, source: str, hunks: list[list[tuple[str, str]]]) ->
                 f"{path}: hunks перекрываются; объедини изменения в один hunk.",
                 path=path,
                 line_numbers=[previous[0] + 1, current[0] + 1],
+                hunks=sorted([previous[3], current[3]]),
             )
 
     result = list(original)
-    for start, end, replacement in reversed(ordered):
+    for start, end, replacement, _number in reversed(ordered):
         result[start:end] = replacement
     return "".join(result)
 

@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import _bootstrap, _core
-from ._codeform import OUTPUT_FILE, pack_code, unpack_code
+from ._codeform import OUTPUT_FILE, pack_code, patch_feedback, unpack_code
 from ._compile import pack_from_nuitka, pack_from_nuitka_onefile, pack_from_pyinstaller
 from ._console import EXIT_RESTART, RestartRequested
 from ._core import (
@@ -251,6 +251,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="сохранить JSON-отчёт проверки/применения, который можно передать агенту",
     )
 
+    feedback_parser = subparsers.add_parser("patch_feedback", help="собрать для агента только проблемные hunks и диагностику")
+    feedback_parser.add_argument("patch_file", type=Path, help="исходный патч")
+    feedback_parser.add_argument("report_file", type=Path, help="JSON-отчёт unpack_code со статусом rejected")
+
     vsix_parser = subparsers.add_parser(
         "vsix",
         help="ссылка на скачивание расширения VS Code (.vsix) - поставить его на машине без интернета",
@@ -449,6 +453,9 @@ def _dispatch(argv: list[str]) -> int:
                 verbose=args.verbose,
                 report_path=args.report,
             )
+
+        case "patch_feedback":
+            return patch_feedback(args.patch_file, args.report_file)
 
         case "help" | "HELP" | "НЕГР":
             parser.print_help()
