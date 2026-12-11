@@ -143,6 +143,54 @@ def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys, v
     assert "The text leading up" not in feedback
 
 
+@pytest.mark.parametrize(("operation", "verb"), [("rename", "renamed"), ("copy", "copied")])
+def test_unified_report_uses_original_source_for_failed_moves(tmp_path: Path, capsys, operation, verb):
+    project = tmp_path / "project"
+    project.mkdir()
+    git = ["git", "-C", str(project), "-c", "core.autocrlf=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    source = project / "old file.txt"
+    destination = project / "new file.txt"
+    original = b"old = True\n" + b"stable line\n" * 20
+    source.write_bytes(original)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run(
+        [*git, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+         "-c", "commit.gpgSign=false", "commit", "-qm", "Initial"],
+        check=True,
+    )
+    if operation == "rename":
+        source.unlink()
+    destination.write_bytes(original.replace(b"old = True", b"old = False"))
+    subprocess.run([*git, "add", "-A"], check=True)
+    patch_data = subprocess.check_output([*git, "diff", "--cached", "--find-copies-harder"])
+    assert f"{operation} from old file.txt\n".encode() in patch_data
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(patch_data)
+    destination.unlink()
+    stale = original.replace(b"old = True", b"old = None")
+    source.write_bytes(stale)
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, project, report_path=report_path) == 1
+
+    hunk, summary = json.loads(report_path.read_text(encoding="utf-8"))["diagnostics"]
+    assert hunk["code"] == "hunk_not_applicable"
+    assert hunk["reason"] == "context_not_found"
+    assert hunk["path"] == "old file.txt"
+    assert hunk["hunk"] == 1
+    assert f"({verb} from old file.txt)" in summary["message"]
+    assert source.read_bytes() == stale
+    assert not destination.exists()
+    capsys.readouterr()
+
+    assert patch_feedback(patch, report_path) == 0
+
+    feedback = capsys.readouterr().out
+    assert "-old = True" in feedback
+    assert "old = None" not in feedback
+
+
 @pytest.mark.parametrize(
     ("source", "expected_reason", "matches", "hints"),
     [

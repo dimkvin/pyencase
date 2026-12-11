@@ -726,10 +726,15 @@ def _git_diff_diagnostics(
     # Имя из GNU patch используется только для поиска среди уже проверенных путей.
     by_name: dict[str, list[int]] = {}
     for index, change in enumerate(changes):
-        for path in {change.old_path, change.new_path} - {None}:
-            name = path.as_posix()
+        names = {path.as_posix() for path in (change.old_path, change.new_path) if path is not None}
+        display_names = names | {f"'{name}'" for name in names}
+        if change.old_path and change.new_path and change.old_path != change.new_path:
+            action = "copied" if change.is_copy else "renamed"
+            destination = change.new_path.as_posix()
+            suffix = f" ({action} from {change.old_path.as_posix()})"
+            display_names.update((destination + suffix, f"'{destination}'" + suffix))
+        for name in display_names:
             by_name.setdefault(name, []).append(index)
-            by_name.setdefault(f"'{name}'", []).append(index)
 
     diagnostics = []
     section_index = None
