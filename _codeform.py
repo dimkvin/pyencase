@@ -40,6 +40,7 @@ _GNU_PATH_FAILURE = re.compile(
 )
 _PATCH_SECTION = re.compile(rb"(?m)(?=^diff --git )")
 _PATCH_HUNK = re.compile(rb"(?m)(?=^@@(?: |\r?$))")
+_PATCH_FENCE = re.compile(rb"\A(?:[ \t]*\r?\n)*(`{3,}|~{3,})(?:diff|patch)?[ \t]*\r?\n")
 _GIT_MOVE_HEADERS = ("rename from ", "copy from ", "rename to ", "copy to ")
 _GNU_PATCH_INFO = re.compile(
     r"checking file .+|[0-9]+ out of [0-9]+ hunks? FAILED|Hunk #[0-9]+ succeeded at [0-9]+\."
@@ -904,8 +905,24 @@ def _write_unpack_report(
         print(f"[!] Не удалось записать JSON-отчёт {report_path}: {exc}")
 
 
+def _unwrap_patch(patch: bytes) -> bytes:
+    """Снимает одно внешнее Markdown-ограждение, не трогая строки патча."""
+    opening = _PATCH_FENCE.match(patch)
+    if opening is None:
+        return patch
+    fence = opening[1]
+    close_pattern = re.compile(rb"^" + re.escape(fence) + re.escape(fence[:1]) + rb"*[ \t]*\r?$", re.MULTILINE)
+    closing = close_pattern.search(patch, opening.end())
+    if closing is None:
+        raise ValueError("Markdown-блок с патчем не закрыт.")
+    if patch[closing.end():].strip(b" \t\r\n"):
+        raise ValueError("После Markdown-блока с патчем есть лишний текст или ещё один блок.")
+    return patch[opening.end():closing.start()]
+
+
 def _feedback_excerpts(patch: bytes, diagnostics: list[dict]) -> list[str]:
     try:
+        patch = _unwrap_patch(patch)
         changes = _parse_patch_changes(patch)
     except ValueError:
         return []
@@ -1122,6 +1139,7 @@ def unpack_code(
     try:
         patch = patch_file.read_bytes()
         patch_sha256 = hashlib.sha256(patch).hexdigest()
+        patch = _unwrap_patch(patch)
         context_format = is_context_diff(patch)
         patch_format = "context_diff" if context_format else "git_diff"
         changes = _parse_patch_changes(patch)

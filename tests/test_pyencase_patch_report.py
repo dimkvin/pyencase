@@ -349,6 +349,63 @@ def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):
 
 
 @pytest.mark.parametrize(
+    ("opening", "closing", "hunk", "patch_format"),
+    [
+        (b"```diff\n", b"```\n", b"@@\n", "context_diff"),
+        (b"~~~patch\r\n", b"~~~\r\n", b"@@ -1,2 +1,2 @@\n", "git_diff"),
+    ],
+)
+def test_fenced_patch_hash_and_feedback_preserve_copied_text(
+    tmp_path: Path, capsys, opening, closing, hunk, patch_format,
+):
+    target = tmp_path / "app.py"
+    target.write_bytes(b"```\nstale\n")
+    body = b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n" + hunk + b" ```\n-old\n+new\n"
+    patch_data = opening + body + closing
+    patch = tmp_path / "from-chat.patch"
+    patch.write_bytes(patch_data)
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, tmp_path, dry_run=True, report_path=report_path) == 1
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "rejected"
+    assert report["format"] == patch_format
+    assert report["patch_sha256"] == hashlib.sha256(patch_data).hexdigest()
+    assert target.read_bytes() == b"```\nstale\n"
+    capsys.readouterr()
+    assert patch_feedback(patch, report_path) == 0
+    assert " ```\n-old\n+new\n````\n" in capsys.readouterr().out
+
+    target.write_bytes(b"```\nold\n")
+    assert unpack_code(patch, tmp_path, dry_run=True) == 0
+    assert target.read_bytes() == b"```\nold\n"
+    assert unpack_code(patch, tmp_path) == 0
+    assert target.read_bytes() == b"```\nnew\n"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "message"),
+    [(b"", "не закрыт"), (b"```\n```diff\nmore content\n```\n", "ещё один блок")],
+)
+def test_unpack_code_does_not_apply_partial_markdown_block(tmp_path: Path, suffix, message):
+    target = tmp_path / "app.py"
+    target.write_bytes(b"old\n")
+    patch = tmp_path / "from-chat.patch"
+    patch.write_bytes(
+        b"```diff\ndiff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n"
+        b"@@ -1 +1 @@\n-old\n+new\n" + suffix
+    )
+
+    assert unpack_code(patch, tmp_path) == 1
+
+    assert target.read_bytes() == b"old\n"
+    report = json.loads((tmp_path / "from-chat.patch.report.json").read_text(encoding="utf-8"))
+    assert report["diagnostics"][0]["code"] == "invalid_patch"
+    assert message in report["diagnostics"][0]["message"]
+
+
+@pytest.mark.parametrize(
     ("status", "correct_hash", "exit_code", "message"),
     [
         ("rejected", False, 1, "SHA-256 патча не совпадает"),
