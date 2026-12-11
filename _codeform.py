@@ -11,6 +11,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
+from itertools import count
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ._contextdiff import ContextDiffError, is_context_diff, normalize_context_diff
@@ -611,7 +612,10 @@ def _old_hunk_lines(hunk: bytes) -> list[tuple[bytes, bool]]:
     match = _UNIFIED_HUNK.match(header)
     if match is None:
         return []
-    old_left, new_left = (int(count or b"1") for count in match.groups())
+    try:
+        old_left, new_left = (int(size or b"1") for size in match.groups())
+    except ValueError:
+        return []
     old_lines: list[tuple[bytes, bool]] = []
     previous_marker = b""
     for line in lines:
@@ -717,17 +721,16 @@ def _git_diff_diagnostics(
 
 
 def _write_unpack_report(
-    report_path: Path | str | None,
+    report_path: Path | str,
     *,
     status: str,
     patch_format: str,
     patch_sha256: str | None = None,
     changes: list[PatchChange] | None = None,
     diagnostics: list[dict] | None = None,
+    reserved_paths: set[Path] | None = None,
 ) -> None:
-    """Write an optional machine-readable result that can be sent back to the agent."""
-    if report_path is None:
-        return
+    """Записывает результат; автоматический отчёт не перезаписывает существующие файлы."""
     report = {
         "schema": "pyencase.patch-report.v1",
         "status": status,
@@ -744,10 +747,26 @@ def _write_unpack_report(
         "diagnostics": diagnostics or [],
     }
     try:
-        destination = Path(report_path).expanduser().resolve()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    except OSError as exc:
+        content = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+        destination = Path(report_path)
+        if reserved_paths is None:
+            destination = destination.expanduser().resolve()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(content, encoding="utf-8")
+            return
+
+        for index in count(1):
+            candidate = destination if index == 1 else destination.with_suffix(f".{index}.json")
+            if candidate in reserved_paths:
+                continue
+            try:
+                with candidate.open("x", encoding="utf-8") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                continue
+            print(f"[*] JSON-отчёт: {candidate}")
+            return
+    except (OSError, UnicodeError) as exc:
         print(f"[!] Не удалось записать JSON-отчёт {report_path}: {exc}")
 
 
@@ -832,7 +851,8 @@ def unpack_code(
     report_path: Path | str | None = None,
 ) -> int:
     """Проверяет и применяет Git Diff или упрощённый Context Diff."""
-    patch_file = Path(patch_path).resolve()
+    patch_input = Path(patch_path).absolute()
+    patch_file = patch_input.resolve()
     root = Path(dest_path).resolve()
     context_format = False
     patch_format = "unknown"
@@ -840,13 +860,26 @@ def unpack_code(
     changes: list[PatchChange] = []
 
     def report(status: str, *diagnostics: dict) -> None:
+        destination = report_path
+        reserved_paths = None
+        if destination is None:
+            if status not in {"rejected", "apply_failed"} or not patch_input.name:
+                return
+            destination = patch_input.parent.resolve() / f"{patch_input.name}.report.json"
+            reserved_paths = {
+                root.joinpath(*relative.parts)
+                for change in changes
+                for relative in (change.old_path, change.new_path)
+                if relative is not None
+            }
         _write_unpack_report(
-            report_path,
+            destination,
             status=status,
             patch_format=patch_format,
             patch_sha256=patch_sha256,
             changes=changes,
             diagnostics=list(diagnostics),
+            reserved_paths=reserved_paths,
         )
 
     action = "Проверка" if dry_run else "Применение"
@@ -906,7 +939,7 @@ def unpack_code(
         print("[!] GNU patch не смог найти подходящий контекст:")
         print(message)
         diagnostics = []
-        if report_path is not None and not context_format:
+        if not context_format:
             diagnostics = _git_diff_diagnostics(root, patch, changes, check.stdout)
         report("rejected", *diagnostics, {"code": "patch_not_applicable", "message": message})
         return 1

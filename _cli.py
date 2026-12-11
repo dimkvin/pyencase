@@ -248,7 +248,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     unpack_code_parser.add_argument(
         "--report",
         type=Path,
-        help="сохранить JSON-отчёт проверки/применения, который можно передать агенту",
+        help="путь JSON-отчёта для любого результата (по умолчанию: только при ошибке, рядом с патчем)",
     )
 
     feedback_parser = subparsers.add_parser("patch_feedback", help="собрать для агента только проблемные hunks и диагностику")

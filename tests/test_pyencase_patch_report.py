@@ -229,3 +229,62 @@ def test_feedback_does_not_guess_a_fragment(tmp_path: Path, capsys, status, corr
     feedback = capsys.readouterr().out
     assert message in feedback
     assert "-old" not in feedback
+
+
+def test_default_report_is_not_created_on_success(tmp_path: Path):
+    target = tmp_path / "app.py"
+    target.write_text("old\n", encoding="utf-8")
+    patch = _context_patch(tmp_path, "-old\n+new\n")
+    report = tmp_path / "changes.patch.report.json"
+
+    assert unpack_code(patch, tmp_path, dry_run=True) == 0
+    assert not report.exists()
+    assert unpack_code(patch, tmp_path) == 0
+    assert not report.exists()
+    assert target.read_text(encoding="utf-8") == "new\n"
+
+
+def test_default_report_does_not_overwrite_existing_file(tmp_path: Path):
+    (tmp_path / "app.py").write_text("stale\n", encoding="utf-8")
+    patch = _context_patch(tmp_path, "-old\n+new\n")
+    first_report = tmp_path / "changes.patch.report.json"
+    first_report.write_text("previous contents", encoding="utf-8")
+
+    assert unpack_code(patch, tmp_path) == 1
+
+    assert first_report.read_text(encoding="utf-8") == "previous contents"
+    second_report = tmp_path / "changes.patch.report.2.json"
+    assert json.loads(second_report.read_text(encoding="utf-8"))["status"] == "rejected"
+
+
+def test_default_report_does_not_create_a_file_reserved_by_patch(tmp_path: Path):
+    (tmp_path / "app.py").write_text("stale\n", encoding="utf-8")
+    patch = _context_patch(
+        tmp_path,
+        "-old\n+new\n"
+        "diff --git a/changes.patch.report.json b/changes.patch.report.json\n"
+        "new file mode 100644\n--- /dev/null\n+++ b/changes.patch.report.json\n@@\n+new file\n",
+    )
+
+    assert unpack_code(patch, tmp_path, dry_run=True) == 1
+
+    assert not (tmp_path / "changes.patch.report.json").exists()
+    report = tmp_path / "changes.patch.report.2.json"
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "rejected"
+
+
+def test_default_report_is_written_after_apply_failure(tmp_path: Path, monkeypatch):
+    (tmp_path / "app.py").write_text("old\n", encoding="utf-8")
+    patch = _context_patch(tmp_path, "-old\n+new\n")
+    results = iter([
+        subprocess.CompletedProcess([], 0, b"", b""),
+        subprocess.CompletedProcess([], 1, b"", b"write failed"),
+    ])
+    monkeypatch.setattr(_codeform, "_run_gnu_patch", lambda *args, **kwargs: next(results))
+
+    assert unpack_code(patch, tmp_path) == 1
+
+    report = tmp_path / "changes.patch.report.json"
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["status"] == "apply_failed"
+    assert data["diagnostics"] == [{"code": "patch_apply_failed", "message": "write failed"}]

@@ -68,7 +68,8 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
         )
 
     report = tmp_path / "report.json"
-    args = ("unpack_code", str(patch), ".", "--report", str(report))
+    default_report = patch.with_name("changes.patch.report.json")
+    args = ("unpack_code", str(patch), ".")
     expected_hash = hashlib.sha256(patch.read_bytes()).hexdigest()
     stale = before.replace(b"return 1", b"return 9")
     for mode, status, original, expected, code in (
@@ -77,8 +78,13 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
         ((), "applied", before, after, 0),
     ):
         target.write_bytes(original)
-        _pyencase(project, *args, *mode, expected_code=code)
-        data = json.loads(report.read_text(encoding="utf-8"))
+        if status == "rejected":
+            output = _pyencase(project, *args, *mode, expected_code=code)
+            assert str(default_report) in output
+            data = json.loads(default_report.read_text(encoding="utf-8"))
+        else:
+            _pyencase(project, *args, *mode, "--report", str(report))
+            data = json.loads(report.read_text(encoding="utf-8"))
         assert data["schema"] == "pyencase.patch-report.v1"
         assert data["status"] == status
         assert data["format"] == patch_format
@@ -87,7 +93,7 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
         assert bool(data["diagnostics"]) == (status == "rejected")
         assert target.read_bytes() == expected
         if status == "rejected":
-            feedback = _pyencase(project, "patch_feedback", str(patch), str(report))
+            feedback = _pyencase(project, "patch_feedback", str(patch), str(default_report))
             assert expected_hash in feedback
             assert "-    return 1" in feedback
 
