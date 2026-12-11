@@ -561,7 +561,7 @@ def _run_gnu_patch(
     *,
     dry_run: bool,
     verbose: bool,
-) -> subprocess.CompletedProcess:
+) -> subprocess.CompletedProcess[bytes]:
     """Запускает GNU patch в неинтерактивном режиме с поиском по контексту."""
     command = [
         executable,
@@ -592,6 +592,10 @@ def _run_gnu_patch(
         env=env,
         check=False,
     )
+
+
+def _patch_output(result: subprocess.CompletedProcess[bytes]) -> str:
+    return (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
 
 
 def _write_unpack_report(
