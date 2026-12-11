@@ -1,5 +1,6 @@
 """Проверки Git-снимка проекта и применения стандартных unified diff-патчей."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -213,6 +214,40 @@ def test_unpack_code_accepts_git_generated_paths_with_spaces(tmp_path: Path, fil
     assert target.read_text(encoding="utf-8") == "old\n"
     assert unpack_code(patch, project) == 0
     assert target.read_text(encoding="utf-8") == "new\n"
+
+
+def test_unpack_code_reports_git_copy_without_changing_its_source(tmp_path: Path, capsys):
+    project = _init_repo(tmp_path / "project")
+    original = project / "folder b" / "old file.txt"
+    original.parent.mkdir()
+    original.write_bytes(b"same contents\n")
+    copied = original.with_name("new file.txt")
+    updated = project / "z.txt"
+    updated.write_bytes(b"before\n")
+    assert _git(project, "add", ".").returncode == 0
+    assert _git(project, "commit", "-m", "initial").returncode == 0
+    copied.write_bytes(original.read_bytes())
+    updated.write_bytes(b"after\n")
+    assert _git(project, "add", ".").returncode == 0
+    diff = _git(project, "diff", "--cached", "--find-copies-harder")
+    assert diff.returncode == 0
+    assert b"copy from folder b/old file.txt\n" in diff.stdout
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(diff.stdout)
+    copied.unlink()
+    updated.write_bytes(b"before\n")
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, project, verbose=True, report_path=report_path) == 0
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["files"] == [
+        {"operation": "COPY", "old_path": "folder b/old file.txt", "new_path": "folder b/new file.txt"},
+        {"operation": "UPDATE", "old_path": "z.txt", "new_path": "z.txt"},
+    ]
+    assert "COPY folder b/old file.txt -> folder b/new file.txt" in capsys.readouterr().out
+    assert original.read_bytes() == copied.read_bytes() == b"same contents\n"
+    assert updated.read_bytes() == b"after\n"
 
 
 @pytest.mark.parametrize(

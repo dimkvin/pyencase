@@ -48,6 +48,7 @@ class PatchChange:
 
     old_path: PurePosixPath | None
     new_path: PurePosixPath | None
+    is_copy: bool = False
 
     @property
     def kind(self) -> str:
@@ -55,6 +56,8 @@ class PatchChange:
             return "ADD"
         if self.new_path is None:
             return "DELETE"
+        if self.is_copy:
+            return "COPY"
         if self.old_path != self.new_path:
             return "RENAME"
         return "UPDATE"
@@ -65,8 +68,8 @@ class PatchChange:
             return f"ADD {self.new_path}"
         if self.kind == "DELETE":
             return f"DELETE {self.old_path}"
-        if self.kind == "RENAME":
-            return f"RENAME {self.old_path} -> {self.new_path}"
+        if self.kind in ("COPY", "RENAME"):
+            return f"{self.kind} {self.old_path} -> {self.new_path}"
         return f"UPDATE {self.new_path}"
 
 
@@ -524,6 +527,7 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
     found_git_header = False
     old_mode: str | None = None
     new_mode: str | None = None
+    copy_directions: set[str] = set()
 
     def finish() -> None:
         nonlocal current_old, current_new, old_mode, new_mode
@@ -532,9 +536,10 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
                 raise ValueError("патчи, создающие или изменяющие symlink, не поддерживаются")
             if new_mode == "160000" or old_mode == "160000":
                 raise ValueError("изменение Git submodule (gitlink) через этот транспорт не поддерживается")
-            changes.append(PatchChange(current_old, current_new))
+            changes.append(PatchChange(current_old, current_new, is_copy=copy_directions == {"from", "to"}))
         current_old = current_new = None
         old_mode = new_mode = None
+        copy_directions.clear()
 
     for index, line in enumerate(lines):
         if line.startswith("diff --git "):
@@ -565,6 +570,8 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
             expected_path = current_old if direction == "from" else current_new
             if actual_path != expected_path:
                 raise ValueError(f"путь в заголовке {operation} {direction} не совпадает с diff --git")
+            if operation == "copy":
+                copy_directions.add(direction)
         elif line.startswith("--- "):
             actual_old = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="a/")
             if found_git_header and actual_old != current_old:
@@ -1110,7 +1117,7 @@ def unpack_code(
     if verbose and applied_output:
         print(applied_output)
 
-    # -E удаляет намеренно пустые результаты ADD/UPDATE/RENAME; восстанавливаем их.
+    # -E удаляет намеренно пустые результаты ADD/UPDATE/RENAME/COPY; восстанавливаем их.
     try:
         for change in changes:
             if change.new_path is None:
