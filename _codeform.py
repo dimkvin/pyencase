@@ -34,6 +34,11 @@ _UNIFIED_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _FAILED_HUNK = re.compile(r"Hunk #([0-9]+) FAILED at ([0-9]+)\.")
 _PATCH_SECTION = re.compile(rb"(?m)(?=^diff --git )")
 _PATCH_HUNK = re.compile(rb"(?m)(?=^@@(?: |\r?$))")
+_GNU_PATCH_INFO = re.compile(
+    r"checking file .+|[0-9]+ out of [0-9]+ hunks? FAILED|Hunk #[0-9]+ succeeded at [0-9]+\."
+    r"|Hmm\.\.\. +(?:Looks like|The next patch looks like) a unified diff to me\.\.\."
+    r"|The text leading up to this was:|-{26}|\|.*|done"
+)
 
 
 @dataclass(frozen=True)
@@ -835,6 +840,28 @@ def _feedback_code_block(content: str, language: str = "") -> list[str]:
     return [f"{fence}{language}", content.removesuffix("\n"), fence]
 
 
+def _feedback_diagnostics(diagnostics: list[dict]) -> list[dict]:
+    """Убирает из текста повторный вывод GNU patch, только если все отказы уже разобраны."""
+    known_failures = sorted(
+        f"Hunk #{item.get('hunk')} FAILED at {item.get('expected_line')}."
+        for item in diagnostics if item.get("code") == "hunk_not_applicable"
+    )
+    if not known_failures:
+        return diagnostics
+
+    compact = []
+    for item in diagnostics:
+        message = item.get("message")
+        if item.get("code") == "patch_not_applicable" and isinstance(message, str):
+            failures = sorted(
+                line for line in message.splitlines() if line and not _GNU_PATCH_INFO.fullmatch(line)
+            )
+            if failures == known_failures:
+                continue
+        compact.append(item)
+    return compact
+
+
 def patch_feedback(
     patch_path: Path,
     report_path: Path,
@@ -869,7 +896,10 @@ def patch_feedback(
         "",
         "Диагностика:",
     ]
-    lines.extend(json.dumps(diagnostic, ensure_ascii=False, separators=(",", ":")) for diagnostic in diagnostics)
+    lines.extend(
+        json.dumps(diagnostic, ensure_ascii=False, separators=(",", ":"))
+        for diagnostic in _feedback_diagnostics(diagnostics)
+    )
 
     excerpts = _feedback_excerpts(patch, diagnostics)
     if excerpts:

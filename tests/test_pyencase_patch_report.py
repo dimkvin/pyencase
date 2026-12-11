@@ -92,7 +92,8 @@ def test_unpack_code_parser_accepts_report_path():
     assert args.report == Path("report.json")
 
 
-def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys):
+@pytest.mark.parametrize("verbose", [False, True])
+def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys, verbose):
     project = tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
@@ -113,7 +114,7 @@ def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys):
     target.write_bytes(stale)
     report_path = tmp_path / "report.json"
 
-    assert unpack_code(patch, project, report_path=report_path) == 1
+    assert unpack_code(patch, project, report_path=report_path, verbose=verbose) == 1
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
     hunk, summary = report["diagnostics"]
@@ -137,6 +138,9 @@ def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path, capsys):
     assert '"line_hints":[14]' in feedback
     assert "-first = 1" not in feedback
     assert "-value = 1" not in feedback
+    assert "Hunk #2 FAILED" not in feedback
+    assert "checking file" not in feedback
+    assert "The text leading up" not in feedback
 
 
 @pytest.mark.parametrize(
@@ -168,8 +172,11 @@ def test_unified_report_compares_line_endings(
     assert diagnostic["line_hints"] == hints
 
 
-@pytest.mark.parametrize("stdout", [b"checking file app.py\nHunk #1 FAILED at 7.\n", b"Unexpected output\n"])
-def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, monkeypatch, stdout):
+@pytest.mark.parametrize(
+    "stdout",
+    [b"checking file app.py\nHunk #1 FAILED at 7.\nUnexpected output\n", b"Unexpected output\n"],
+)
+def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, monkeypatch, capsys, stdout):
     patch = tmp_path / "changes.patch"
     patch.write_bytes(
         b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-old\n+new\n"
@@ -189,6 +196,10 @@ def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, m
         assert diagnostics[0]["matching_lines"] == [1, 3]
     else:
         assert len(diagnostics) == 1
+    capsys.readouterr()
+
+    assert patch_feedback(patch, report_path) == 0
+    assert "Unexpected output" in capsys.readouterr().out
 
 
 def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):
