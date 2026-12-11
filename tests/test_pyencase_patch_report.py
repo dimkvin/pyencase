@@ -298,6 +298,41 @@ def test_unified_report_identifies_path_conflicts_without_writing(tmp_path: Path
     assert "local contents" not in feedback
 
 
+@pytest.mark.parametrize(
+    ("headers", "body", "existing", "code"),
+    [
+        ("--- a/app.py\n+++ b/app.py\n", "-old\n+new\n", False, "source_file_missing"),
+        ("new file mode 100644\n--- /dev/null\n+++ b/app.py\n", "+new\n", True, "destination_file_exists"),
+    ],
+)
+def test_context_report_identifies_path_conflicts(tmp_path: Path, capsys, headers, body, existing, code):
+    target = tmp_path / "app.py"
+    if existing:
+        target.write_bytes(b"local contents\n")
+    patch = tmp_path / "changes.patch"
+    patch.write_text("diff --git a/app.py b/app.py\n" + headers + "@@\n" + body, encoding="utf-8")
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, tmp_path, report_path=report_path) == 1
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "rejected"
+    assert report["format"] == "context_diff"
+    (diagnostic,) = report["diagnostics"]
+    assert diagnostic["code"] == code
+    assert diagnostic["path"] == "app.py"
+    assert target.exists() == existing
+    if existing:
+        assert target.read_bytes() == b"local contents\n"
+    capsys.readouterr()
+
+    assert patch_feedback(patch, report_path) == 0
+
+    feedback = capsys.readouterr().out
+    assert code in feedback
+    assert "local contents" not in feedback
+
+
 def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):
     (tmp_path / "app.py").write_text("first = 1\nlast = 9\n", encoding="utf-8")
     patch = _context_patch(tmp_path, "-first = 1\n+first = 2\n@@\n-last = 1\n+last = 2\n")

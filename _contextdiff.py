@@ -312,7 +312,13 @@ def normalize_context_diff(patch: bytes, root: Path, changes: Iterable[object]) 
         new_file = root.joinpath(*new_path.parts) if new_path is not None else None
         if old_file is not None:
             if not old_file.is_file():
-                raise ValueError(f"{old_path}: исходный файл не найден или не является обычным файлом.")
+                if old_file.exists():
+                    raise ValueError(f"{old_path}: исходный путь не является обычным файлом.")
+                raise ContextDiffError(
+                    "source_file_missing",
+                    f"{old_path}: исходный файл отсутствует в рабочем дереве.",
+                    path=str(old_path),
+                )
             try:
                 old_text = old_file.read_bytes().decode("utf-8")
             except UnicodeDecodeError as exc:
@@ -321,8 +327,14 @@ def normalize_context_diff(patch: bytes, root: Path, changes: Iterable[object]) 
             old_text = ""
 
         if old_path is None:
-            if new_file is None or new_file.exists():
-                raise ValueError(f"{new_path}: новый файл уже существует или путь некорректен.")
+            if new_file is None:
+                raise ValueError("в патче отсутствует путь нового файла.")
+            if new_file.exists():
+                raise ContextDiffError(
+                    "destination_file_exists",
+                    f"{new_path}: патч создаёт файл, который уже существует в рабочем дереве.",
+                    path=str(new_path),
+                )
             if len(hunks) > 1 or any(marker != "+" for marker, _ in (hunks[0] if hunks else [])):
                 raise ValueError(f"{new_path}: новый файл должен содержать один hunk только со строками '+'.")
             new_text = "".join(value + "\n" for marker, value in (hunks[0] if hunks else []))
