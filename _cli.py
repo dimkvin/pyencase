@@ -245,6 +245,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     unpack_code_parser.add_argument(
         "-v", "--verbose", action="store_true", help="вывести список затронутых файлов"
     )
+    unpack_code_parser.add_argument(
+        "--report",
+        type=Path,
+        help="сохранить JSON-отчёт проверки/применения, который можно передать агенту",
+    )
 
     vsix_parser = subparsers.add_parser(
         "vsix",
@@ -437,7 +442,13 @@ def _dispatch(argv: list[str]) -> int:
             return pack_code(args.src_dir, args.dump_file, verbose=args.verbose)
 
         case "unpack_code":
-            return unpack_code(args.patch_file, args.dest_dir, dry_run=args.dry_run, verbose=args.verbose)
+            return unpack_code(
+                args.patch_file,
+                args.dest_dir,
+                dry_run=args.dry_run,
+                verbose=args.verbose,
+                report_path=args.report,
+            )
 
         case "help" | "HELP" | "НЕГР":
             parser.print_help()

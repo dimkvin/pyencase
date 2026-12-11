@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,8 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from ._contextdiff import ContextDiffError, is_context_diff, normalize_context_diff
 
 # Не включаем форматы, которые обычно являются бинарными. SVG и drawio намеренно
 # оставлены: это текстовые XML-файлы, которые полезно передавать агенту.
@@ -591,8 +594,39 @@ def _run_gnu_patch(
     )
 
 
-def _patch_output(result: subprocess.CompletedProcess) -> str:
-    return (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
+def _write_unpack_report(
+    report_path: Path | str | None,
+    *,
+    status: str,
+    patch_format: str,
+    patch_sha256: str | None = None,
+    changes: list[PatchChange] | None = None,
+    diagnostics: list[dict] | None = None,
+) -> None:
+    """Write an optional machine-readable result that can be sent back to the agent."""
+    if report_path is None:
+        return
+    report = {
+        "schema": "pyencase.patch-report.v1",
+        "status": status,
+        "format": patch_format,
+        "patch_sha256": patch_sha256,
+        "files": [
+            {
+                "operation": change.kind,
+                "old_path": change.old_path.as_posix() if change.old_path else None,
+                "new_path": change.new_path.as_posix() if change.new_path else None,
+            }
+            for change in (changes or [])
+        ],
+        "diagnostics": diagnostics or [],
+    }
+    try:
+        destination = Path(report_path).expanduser().resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"[!] Не удалось записать JSON-отчёт {report_path}: {exc}")
 
 
 def unpack_code(
@@ -601,42 +635,66 @@ def unpack_code(
     *,
     dry_run: bool = False,
     verbose: bool = False,
+    report_path: Path | str | None = None,
 ) -> int:
     """Проверяет и применяет Git Diff или упрощённый Context Diff."""
     patch_file = Path(patch_path).resolve()
     root = Path(dest_path).resolve()
+    context_format = False
+    patch_format = "unknown"
+    patch_sha256: str | None = None
+    changes: list[PatchChange] = []
+
+    def report(status: str, *diagnostics: dict) -> None:
+        _write_unpack_report(
+            report_path,
+            status=status,
+            patch_format=patch_format,
+            patch_sha256=patch_sha256,
+            changes=changes,
+            diagnostics=list(diagnostics),
+        )
+
     action = "Проверка" if dry_run else "Применение"
     print(f"[*] {action} патча: {patch_file} -> {root}")
 
     if not root.is_dir():
-        print(f"[!] Каталог проекта не найден: {root}")
+        message = f"Каталог проекта не найден: {root}"
+        print(f"[!] {message}")
+        report("rejected", {"code": "project_directory_missing", "message": message})
         return 1
     if not patch_file.is_file():
-        print(f"[!] Файл патча не найден: {patch_file}")
+        message = f"Файл патча не найден: {patch_file}"
+        print(f"[!] {message}")
+        report("rejected", {"code": "patch_file_missing", "message": message})
         return 1
 
     patch_tool = _find_gnu_patch()
     if patch_tool is None:
-        print(
-            "[!] GNU patch не найден. Установи GNU patch и добавь его в PATH "
-            "(macOS Homebrew: gpatch)."
-        )
+        message = "GNU patch не найден в PATH."
+        print(f"[!] {message} Установи GNU patch (macOS Homebrew: gpatch).")
+        report("rejected", {"code": "gnu_patch_missing", "message": message})
         return 1
     executable, version = patch_tool
 
     try:
-        from ._contextdiff import is_context_diff, normalize_context_diff
-
         patch = patch_file.read_bytes()
+        patch_sha256 = hashlib.sha256(patch).hexdigest()
+        context_format = is_context_diff(patch)
+        patch_format = "context_diff" if context_format else "git_diff"
         changes = _parse_patch_changes(patch)
         _validate_patch_paths(root, changes)
-        context_format = is_context_diff(patch)
         if context_format:
             patch = normalize_context_diff(patch, root, changes)
             changes = _parse_patch_changes(patch)
             _validate_patch_paths(root, changes)
+    except ContextDiffError as exc:
+        print(f"[!] Патч отклонён до обращения к GNU patch: {exc}")
+        report("rejected", exc.to_report())
+        return 1
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"[!] Патч отклонён до обращения к GNU patch: {exc}")
+        report("rejected", {"code": "invalid_patch", "message": str(exc)})
         return 1
 
     if verbose:
@@ -646,36 +704,35 @@ def unpack_code(
         for change in changes:
             print(f"  {change.label}")
 
-    # Всегда сначала выполняем dry-run: GNU patch способен применить успешные
-    # hunks и оставить .rej для неудачных. Предварительная проверка не даёт
-    # обычной ошибке патча частично изменить проект.
+    # Сначала проверяем весь набор; до успешной проверки исходный проект не меняется.
     check = _run_gnu_patch(executable, patch, root, dry_run=True, verbose=verbose)
     check_output = _patch_output(check)
     if check.returncode:
+        message = check_output or "GNU patch не смог применить патч."
         print("[!] GNU patch не смог найти подходящий контекст:")
-        if check_output:
-            print(check_output)
+        print(message)
+        report("rejected", {"code": "patch_not_applicable", "message": message})
         return 1
 
     if dry_run:
         if verbose and check_output:
             print(check_output)
         print(f"[✓] Патч применим; затронуто файлов: {len(changes)}. Изменения не внесены.")
+        report("dry_run_passed")
         return 0
 
     applied = _run_gnu_patch(executable, patch, root, dry_run=False, verbose=verbose)
     applied_output = _patch_output(applied)
     if applied.returncode:
+        message = applied_output or "GNU patch завершился с ошибкой."
         print("[!] GNU patch завершился с ошибкой:")
-        if applied_output:
-            print(applied_output)
+        print(message)
+        report("apply_failed", {"code": "patch_apply_failed", "message": message})
         return 1
     if verbose and applied_output:
         print(applied_output)
 
-    # -E нужен GNU patch для удаления файлов из Git-style diff без временных
-    # меток. Он также удаляет намеренно пустые результаты ADD/UPDATE/RENAME,
-    # поэтому восстанавливаем такие файлы, если после применения их не осталось.
+    # -E удаляет намеренно пустые результаты ADD/UPDATE/RENAME; восстанавливаем их.
     try:
         for change in changes:
             if change.new_path is None:
@@ -685,8 +742,11 @@ def unpack_code(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.touch()
     except OSError as exc:
-        print(f"[!] Патч применён, но не удалось восстановить пустой файл: {exc}")
+        message = f"Патч применён, но не удалось восстановить пустой файл: {exc}"
+        print(f"[!] {message}")
+        report("apply_failed", {"code": "empty_file_restore_failed", "message": str(exc)})
         return 1
 
     print(f"[✓] Патч применён; затронуто файлов: {len(changes)}")
+    report("applied")
     return 0

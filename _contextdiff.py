@@ -10,6 +10,32 @@ from pathlib import Path
 _GIT_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 
 
+class ContextDiffError(ValueError):
+    """A context-diff failure with fields suitable for a machine-readable report."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        path: str | None = None,
+        line_numbers: list[int] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.path = path
+        self.line_numbers = line_numbers or []
+
+    def to_report(self) -> dict:
+        result = {"code": self.code, "message": str(self)}
+        if self.path is not None:
+            result["path"] = self.path
+        if self.line_numbers:
+            key = "line_hints" if self.code == "context_not_found" else "matching_lines"
+            result[key] = self.line_numbers
+        return result
+
+
 def is_context_diff(patch: bytes) -> bool:
     """Return True when at least one hunk uses count-free ``@@`` syntax."""
     text = patch.decode("utf-8", errors="surrogateescape")
@@ -92,9 +118,11 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
 
     if not old:
         if original:
-            raise ValueError(
+            raise ContextDiffError(
+                "missing_anchor",
                 f"{path}: hunk не содержит старого текста или контекста; "
-                "добавь несколько неизменённых строк для привязки."
+                "добавь несколько неизменённых строк для привязки.",
+                path=path,
             )
         positions = [0]
     else:
@@ -114,18 +142,24 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]]):
             )
         else:
             hint_text = " Ни одна удаляемая строка отдельно не совпала с файлом."
-        raise ValueError(
+        raise ContextDiffError(
+            "context_not_found",
             f"{path}: старый фрагмент не найден; снимок устарел или контекст изменился.{hint_text} "
-            "Обнови снимок или уточни старый фрагмент."
+            "Обнови снимок или уточни старый фрагмент.",
+            path=path,
+            line_numbers=hints[:8],
         )
     if len(positions) > 1:
         line_numbers = ", ".join(str(position + 1) for position in positions[:8])
         if len(positions) > 8:
             line_numbers += ", …"
-        raise ValueError(
+        raise ContextDiffError(
+            "ambiguous_match",
             f"{path}: старый фрагмент найден {len(positions)} раз "
             f"(строки начала: {line_numbers}); добавь больше контекста, "
-            "автоматический выбор запрещён."
+            "автоматический выбор запрещён.",
+            path=path,
+            line_numbers=[position + 1 for position in positions[:8]],
         )
 
     start = positions[0]
@@ -170,7 +204,12 @@ def _apply_update(path: str, source: str, hunks: list[list[tuple[str, str]]]) ->
             current[0] == current[1] or previous[0] == previous[1]
         )
         if current[0] < previous[1] or same_empty_anchor:
-            raise ValueError(f"{path}: hunks перекрываются; объедини изменения в один hunk.")
+            raise ContextDiffError(
+                "overlapping_hunks",
+                f"{path}: hunks перекрываются; объедини изменения в один hunk.",
+                path=path,
+                line_numbers=[previous[0] + 1, current[0] + 1],
+            )
 
     result = list(original)
     for start, end, replacement in reversed(ordered):
