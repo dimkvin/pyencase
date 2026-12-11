@@ -2,8 +2,12 @@
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
+import pytest
+
+from pyencase import _codeform
 from pyencase._cli import _build_arg_parser
 from pyencase._codeform import unpack_code
 
@@ -86,3 +90,94 @@ def test_unpack_code_parser_accepts_report_path():
     parser = _build_arg_parser()
     args = parser.parse_args(["unpack_code", "changes.patch", "project", "--report", "report.json"])
     assert args.report == Path("report.json")
+
+
+def test_unified_report_names_the_failed_file_and_hunk(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    first = project / "app.py"
+    first.write_bytes(b"value = 1\n")
+    target = project / "пример.py"
+    middle = b"".join(f"# line {number}\r\n".encode() for number in range(12))
+    initial = b"first = 1\r\n" + middle + b"marker = 1\r\nlast = 1"
+    target.write_bytes(initial)
+    git = ["git", "-c", "core.autocrlf=false"]
+    subprocess.run([*git, "add", "."], cwd=project, check=True)
+    first.write_bytes(b"value = 2\n")
+    target.write_bytes(initial.replace(b" = 1", b" = 2"))
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(subprocess.check_output([*git, "diff", "--unified=3"], cwd=project))
+    first.write_bytes(b"value = 1\n")
+    stale = initial.replace(b"last = 1", b"last = 9")
+    target.write_bytes(stale)
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, project, report_path=report_path) == 1
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    hunk, summary = report["diagnostics"]
+    assert report["status"] == "rejected"
+    assert hunk["code"] == "hunk_not_applicable"
+    assert hunk["reason"] == "context_not_found"
+    assert hunk["path"] == target.name
+    assert hunk["hunk"] == 2
+    assert hunk["expected_line"] > 1
+    assert hunk["matching_lines"] == []
+    assert hunk["line_hints"] == [14]
+    assert summary["code"] == "patch_not_applicable"
+    assert "Hunk #2 FAILED" in summary["message"]
+    assert target.read_bytes() == stale
+    assert first.read_bytes() == b"value = 1\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_reason", "matches", "hints"),
+    [
+        (b"marker\r\nlast", "exact_match_rejected", [1], [1, 2]),
+        (b"marker\r\nlast\r\n", "context_not_found", [], [1]),
+        (b"marker\nlast", "context_not_found", [], [2]),
+    ],
+)
+def test_unified_report_compares_line_endings(
+    tmp_path: Path, monkeypatch, source, expected_reason, matches, hints,
+):
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(
+        b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,2 +1 @@\n"
+        b"-marker\r\n-last\n\\ No newline at end of file\n+replacement\r\n"
+    )
+    (tmp_path / "app.py").write_bytes(source)
+    report_path = tmp_path / "report.json"
+    failed = subprocess.CompletedProcess([], 1, b"checking file app.py\nHunk #1 FAILED at 1.\n", b"")
+    monkeypatch.setattr(_codeform, "_run_gnu_patch", lambda *args, **kwargs: failed)
+
+    assert unpack_code(patch, tmp_path, dry_run=True, report_path=report_path) == 1
+
+    diagnostic = json.loads(report_path.read_text(encoding="utf-8"))["diagnostics"][0]
+    assert diagnostic["reason"] == expected_reason
+    assert diagnostic["matching_lines"] == matches
+    assert diagnostic["line_hints"] == hints
+
+
+@pytest.mark.parametrize("stdout", [b"checking file app.py\nHunk #1 FAILED at 7.\n", b"Unexpected output\n"])
+def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, monkeypatch, stdout):
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(
+        b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-old\n+new\n"
+    )
+    (tmp_path / "app.py").write_bytes(b"old\nother\nold\n")
+    report_path = tmp_path / "report.json"
+    failed = subprocess.CompletedProcess([], 1, stdout, b"")
+    monkeypatch.setattr(_codeform, "_run_gnu_patch", lambda *args, **kwargs: failed)
+
+    assert unpack_code(patch, tmp_path, dry_run=True, report_path=report_path) == 1
+
+    diagnostics = json.loads(report_path.read_text(encoding="utf-8"))["diagnostics"]
+    assert diagnostics[-1] == {"code": "patch_not_applicable", "message": stdout.decode().strip()}
+    if stdout.startswith(b"checking file"):
+        assert diagnostics[0]["reason"] == "ambiguous_match"
+        assert diagnostics[0]["expected_line"] == 7
+        assert diagnostics[0]["matching_lines"] == [1, 3]
+    else:
+        assert len(diagnostics) == 1

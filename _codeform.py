@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ._contextdiff import ContextDiffError, is_context_diff, normalize_context_diff
@@ -27,6 +28,8 @@ BINARY_EXTENSIONS = {
 OUTPUT_FILE = "project_dump.txt"
 _SNAPSHOT_HEADER = "PYENCASE SNAPSHOT: 1"
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_UNIFIED_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+_FAILED_HUNK = re.compile(r"Hunk #([0-9]+) FAILED at ([0-9]+)\.")
 
 
 @dataclass(frozen=True)
@@ -582,6 +585,7 @@ def _run_gnu_patch(
     command.extend(["-i", "-"])
 
     env = os.environ.copy()
+    env["LC_ALL"] = "C"
     env["PATCH_GET"] = "0"
     env["PATCH_VERSION_CONTROL"] = "none"
     return subprocess.run(
@@ -596,6 +600,118 @@ def _run_gnu_patch(
 
 def _patch_output(result: subprocess.CompletedProcess[bytes]) -> str:
     return (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
+
+
+def _old_hunk_lines(hunk: bytes) -> list[tuple[bytes, bool]]:
+    """Возвращает точные старые строки и пометки об удалении; разделитель diff — LF."""
+    lines = BytesIO(hunk)
+    header = lines.readline()
+    match = _UNIFIED_HUNK.match(header)
+    if match is None:
+        return []
+    old_left, new_left = (int(count or b"1") for count in match.groups())
+    old_lines: list[tuple[bytes, bool]] = []
+    previous_marker = b""
+    for line in lines:
+        if line.rstrip(b"\r\n") == b"\\ No newline at end of file":
+            if previous_marker in (b" ", b"-"):
+                old_line, removed = old_lines[-1]
+                old_lines[-1] = (old_line.removesuffix(b"\n"), removed)
+            previous_marker = b""
+            continue
+        if old_left == new_left == 0:
+            break
+        marker, text = line[:1], line[1:]
+        if marker not in (b" ", b"-", b"+"):
+            return []
+        if header.endswith(b"\r\n") and text.endswith(b"\r\n"):
+            text = text[:-2] + b"\n"
+        if marker != b"+":
+            old_left -= 1
+            old_lines.append((text, marker == b"-"))
+        if marker != b"-":
+            new_left -= 1
+        if old_left < 0 or new_left < 0:
+            return []
+        previous_marker = marker
+    return old_lines if old_left == new_left == 0 else []
+
+
+def _git_diff_diagnostics(
+    root: Path, patch: bytes, changes: list[PatchChange], stdout: bytes,
+) -> list[dict]:
+    sections = re.split(rb"(?m)(?=^diff --git )", patch)[1:]
+    if len(sections) != len(changes):
+        return []
+
+    # Имя из GNU patch используется только для поиска среди уже проверенных путей.
+    by_name: dict[str, list[int]] = {}
+    for index, change in enumerate(changes):
+        for path in {change.old_path, change.new_path} - {None}:
+            name = path.as_posix()
+            by_name.setdefault(name, []).append(index)
+            by_name.setdefault(f"'{name}'", []).append(index)
+
+    diagnostics = []
+    section_index = None
+    hunks: list[bytes] = []
+    original: list[bytes] = []
+    for line in os.fsdecode(stdout).split("\n"):
+        line = line.removesuffix("\r")
+        if line.startswith("checking file "):
+            indices = by_name.get(line.removeprefix("checking file "), [])
+            section_index = indices[0] if len(indices) == 1 else None
+            hunks = []
+            original = []
+            continue
+        failed = _FAILED_HUNK.fullmatch(line)
+        if failed is None or section_index is None:
+            continue
+        path = changes[section_index].old_path
+        if path is None:
+            continue
+        if not hunks:
+            hunks = re.split(rb"(?m)(?=^@@ )", sections[section_index])[1:]
+            try:
+                target = _target_path(root, path)
+                if not target.is_file():
+                    continue
+                original = list(BytesIO(target.read_bytes()))
+            except (OSError, ValueError):
+                section_index = None
+                continue
+        hunk, expected_line = (int(value) for value in failed.groups())
+        if not 1 <= hunk <= len(hunks):
+            continue
+        old_lines = _old_hunk_lines(hunks[hunk - 1])
+        if not old_lines:
+            continue
+        old = [text for text, _removed in old_lines]
+        removed = {text for text, is_removed in old_lines if is_removed and text.strip()}
+        matches = [
+            start + 1 for start in range(len(original) - len(old) + 1)
+            if original[start : start + len(old)] == old
+        ]
+        if not matches:
+            reason = "context_not_found"
+            message = "Старый фрагмент не найден."
+        elif len(matches) > 1:
+            reason = "ambiguous_match"
+            message = "Старый фрагмент найден в нескольких местах."
+        else:
+            reason = "exact_match_rejected"
+            message = "Есть точное совпадение, но GNU patch отклонил hunk."
+        diagnostics.append({
+            "code": "hunk_not_applicable",
+            "reason": reason,
+            "message": message,
+            "path": path.as_posix(),
+            "hunk": hunk,
+            "expected_line": expected_line,
+            "matching_lines": matches,
+            "line_hints": [number for number, text in enumerate(original, 1) if text in removed],
+        })
+    return diagnostics
 
 
 def _write_unpack_report(
@@ -715,7 +831,10 @@ def unpack_code(
         message = check_output or "GNU patch не смог применить патч."
         print("[!] GNU patch не смог найти подходящий контекст:")
         print(message)
-        report("rejected", {"code": "patch_not_applicable", "message": message})
+        diagnostics = []
+        if report_path is not None and not context_format:
+            diagnostics = _git_diff_diagnostics(root, patch, changes, check.stdout)
+        report("rejected", *diagnostics, {"code": "patch_not_applicable", "message": message})
         return 1
 
     if dry_run:
