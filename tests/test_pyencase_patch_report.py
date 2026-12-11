@@ -222,7 +222,11 @@ def test_unified_report_compares_line_endings(
 
 @pytest.mark.parametrize(
     "stdout",
-    [b"checking file app.py\nHunk #1 FAILED at 7.\nUnexpected output\n", b"Unexpected output\n"],
+    [
+        b"checking file app.py\nHunk #1 FAILED at 7.\nUnexpected output\n",
+        b"Unexpected output\n",
+        b"can't find file to patch at input line 4\nUnexpected output\n",
+    ],
 )
 def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, monkeypatch, capsys, stdout):
     patch = tmp_path / "changes.patch"
@@ -248,6 +252,50 @@ def test_unified_report_distinguishes_ambiguity_and_falls_back(tmp_path: Path, m
 
     assert patch_feedback(patch, report_path) == 0
     assert "Unexpected output" in capsys.readouterr().out
+
+
+def test_unified_report_identifies_path_conflicts_without_writing(tmp_path: Path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    git = ["git", "-C", str(project), "-c", "core.autocrlf=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    unchanged = project / "a.txt"
+    missing = project / "missing file.txt"
+    occupied = project / "new file.txt"
+    before = b"before\n"
+    unchanged.write_bytes(before)
+    missing.write_bytes(before)
+    subprocess.run([*git, "add", "."], check=True)
+    for path in (unchanged, missing, occupied):
+        path.write_bytes(b"after\n")
+    subprocess.run([*git, "add", "-N", occupied.name], check=True)
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(subprocess.check_output([*git, "diff", "--unified=3"]))
+    unchanged.write_bytes(before)
+    missing.unlink()
+    occupied.write_bytes(b"local contents\n")
+    report_path = tmp_path / "report.json"
+
+    assert unpack_code(patch, project, report_path=report_path) == 1
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "rejected"
+    assert [(item["code"], item.get("path")) for item in report["diagnostics"]] == [
+        ("source_file_missing", missing.name),
+        ("destination_file_exists", occupied.name),
+        ("patch_not_applicable", None),
+    ]
+    assert unchanged.read_bytes() == before
+    assert not missing.exists()
+    assert occupied.read_bytes() == b"local contents\n"
+    capsys.readouterr()
+
+    assert patch_feedback(patch, report_path) == 0
+
+    feedback = capsys.readouterr().out
+    assert "source_file_missing" in feedback
+    assert "destination_file_exists" in feedback
+    assert "local contents" not in feedback
 
 
 def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):

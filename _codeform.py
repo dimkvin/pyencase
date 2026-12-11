@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,6 +33,11 @@ _SNAPSHOT_HEADER = "PYENCASE SNAPSHOT: 1"
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _UNIFIED_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _FAILED_HUNK = re.compile(r"Hunk #([0-9]+) FAILED at ([0-9]+)\.")
+_GNU_PATH_FAILURE = re.compile(
+    r"^can't find file to patch at input line ([0-9]+)\r?$"
+    r"|^The next patch would create the file (.+),\r?\nwhich already exists! +Skipping patch\.\r?$",
+    re.MULTILINE,
+)
 _PATCH_SECTION = re.compile(rb"(?m)(?=^diff --git )")
 _PATCH_HUNK = re.compile(rb"(?m)(?=^@@(?: |\r?$))")
 _GIT_MOVE_HEADERS = ("rename from ", "copy from ", "rename to ", "copy to ")
@@ -716,10 +722,59 @@ def _old_hunk_lines(hunk: bytes) -> list[tuple[bytes, bool]]:
     return old_lines if old_left == new_left == 0 else []
 
 
+def _git_path_diagnostics(
+    root: Path,
+    prefix: bytes,
+    sections: list[bytes],
+    changes: list[PatchChange],
+    by_name: dict[str, list[int]],
+    output: str,
+) -> list[dict]:
+    failures = list(_GNU_PATH_FAILURE.finditer(output))
+    if not failures:
+        return []
+
+    section_lines = []
+    next_line = prefix.count(b"\n") + 1
+    for section in sections:
+        section_lines.append(next_line)
+        next_line += section.count(b"\n")
+
+    diagnostics = []
+    for failure in failures:
+        input_line, filename = failure.groups()
+        if input_line is not None:
+            line_number = int(input_line)
+            index = bisect_right(section_lines, line_number) - 1
+            if index < 0 or line_number > next_line:
+                continue
+            path = changes[index].old_path
+            conflict_if_exists = False
+            code = "source_file_missing"
+            message = "Исходный файл отсутствует в рабочем дереве."
+        else:
+            indices = by_name.get(filename, [])
+            if len(indices) != 1 or changes[indices[0]].old_path is not None:
+                continue
+            path = changes[indices[0]].new_path
+            conflict_if_exists = True
+            code = "destination_file_exists"
+            message = "Патч создаёт файл, который уже существует в рабочем дереве."
+        if path is None:
+            continue
+        try:
+            if _target_path(root, path).exists() != conflict_if_exists:
+                continue
+        except (OSError, ValueError):
+            continue
+        diagnostics.append({"code": code, "path": path.as_posix(), "message": message})
+    return diagnostics
+
+
 def _git_diff_diagnostics(
     root: Path, patch: bytes, changes: list[PatchChange], stdout: bytes,
 ) -> list[dict]:
-    sections = _PATCH_SECTION.split(patch)[1:]
+    prefix, *sections = _PATCH_SECTION.split(patch)
     if len(sections) != len(changes):
         return []
 
@@ -736,11 +791,12 @@ def _git_diff_diagnostics(
         for name in display_names:
             by_name.setdefault(name, []).append(index)
 
-    diagnostics = []
+    output = os.fsdecode(stdout)
+    diagnostics = _git_path_diagnostics(root, prefix, sections, changes, by_name, output)
     section_index = None
     hunks: list[bytes] = []
     original: list[bytes] = []
-    for line in os.fsdecode(stdout).split("\n"):
+    for line in output.split("\n"):
         line = line.removesuffix("\r")
         if line.startswith("checking file "):
             indices = by_name.get(line.removeprefix("checking file "), [])
