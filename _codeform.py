@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
@@ -34,6 +34,7 @@ _UNIFIED_HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _FAILED_HUNK = re.compile(r"Hunk #([0-9]+) FAILED at ([0-9]+)\.")
 _PATCH_SECTION = re.compile(rb"(?m)(?=^diff --git )")
 _PATCH_HUNK = re.compile(rb"(?m)(?=^@@(?: |\r?$))")
+_GIT_MOVE_HEADERS = ("rename from ", "copy from ", "rename to ", "copy to ")
 _GNU_PATCH_INFO = re.compile(
     r"checking file .+|[0-9]+ out of [0-9]+ hunks? FAILED|Hunk #[0-9]+ succeeded at [0-9]+\."
     r"|Hmm\.\.\. +(?:Looks like|The next patch looks like) a unified diff to me\.\.\."
@@ -440,7 +441,7 @@ def _take_git_token(line: str, offset: int) -> tuple[str, int]:
     return line[start:offset], offset
 
 
-def _git_header_paths(header: str) -> tuple[str, str]:
+def _git_header_paths(header: str, following: Iterable[str]) -> tuple[str, str]:
     # Git не заключает путь в кавычки только из-за пробелов.
     if header.startswith('"'):
         old, offset = _take_git_token(header, 0)
@@ -453,6 +454,23 @@ def _git_header_paths(header: str) -> tuple[str, str]:
             return old, _decode_git_quoted_path('"b/' + new)
         splits = [match.start() for match in re.finditer(r" (?=b/)", header)]
         if len(splits) > 1:
+            move_paths = {}
+            for line in following:
+                if line.startswith(("diff --git ", "@@")):
+                    break
+                if line.startswith(_GIT_MOVE_HEADERS):
+                    operation, direction, path = line.split(" ", 2)
+                    move_paths[operation, direction] = _decode_git_quoted_path(path)
+            for operation in ("rename", "copy"):
+                old = move_paths.get((operation, "from"))
+                new = move_paths.get((operation, "to"))
+                if old is None or new is None:
+                    continue
+                old, new = f"a/{old}", f"b/{new}"
+                if f"{old} {new}" != header:
+                    raise ValueError("пути переименования или копирования не совпадают с diff --git")
+                return old, new
+
             # Для обычного изменения оба пути одинаковы после удаления префиксов.
             splits = [index for index in splits if header[2:index] == header[index + 3 :]]
             if len(splits) != 1:
@@ -470,13 +488,18 @@ def _git_header_paths(header: str) -> tuple[str, str]:
 
 def _quote_gnu_patch_headers(patch: bytes) -> bytes:
     """GNU patch ищет пути переименования в diff --git и требует кавычки для пробелов."""
-    def quote_header(match: re.Match[bytes]) -> bytes:
-        old, new = _git_header_paths(match[1].decode("utf-8", errors="surrogateescape"))
-        if not any(char.isspace() for char in old + new):
-            return match[0]
-        return f"diff --git {_quote_git_path(old)} {_quote_git_path(new)}".encode("utf-8")
-
-    return re.sub(rb"(?m)^diff --git ([^\r\n]+)", quote_header, patch)
+    prefix, *sections = _PATCH_SECTION.split(patch)
+    output = [prefix]
+    for section in sections:
+        header, newline, body = section.partition(b"\n")
+        raw_paths = header.removeprefix(b"diff --git ").removesuffix(b"\r")
+        following = (line.decode("utf-8", errors="surrogateescape").rstrip("\r\n") for line in BytesIO(body))
+        old, new = _git_header_paths(raw_paths.decode("utf-8", errors="surrogateescape"), following)
+        if any(char.isspace() for char in old + new):
+            ending = b"\r" if header.endswith(b"\r") else b""
+            header = f"diff --git {_quote_git_path(old)} {_quote_git_path(new)}".encode("utf-8") + ending
+        output.extend((header, newline, body))
+    return b"".join(output)
 
 
 def _path_from_patch(raw: str, *, prefix: str | None = None) -> PurePosixPath | None:
@@ -513,12 +536,13 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
         current_old = current_new = None
         old_mode = new_mode = None
 
-    for line in lines:
+    for index, line in enumerate(lines):
         if line.startswith("diff --git "):
             finish()
             found_git_header = True
             in_header = True
-            old_token, new_token = _git_header_paths(line[len("diff --git ") :])
+            following = (lines[position] for position in range(index + 1, len(lines)))
+            old_token, new_token = _git_header_paths(line[len("diff --git ") :], following)
             current_old = _path_from_patch(old_token, prefix="a/")
             current_new = _path_from_patch(new_token, prefix="b/")
             continue
@@ -535,7 +559,7 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
         elif line.startswith("deleted file mode "):
             old_mode = line[len("deleted file mode ") :].strip()
             current_new = None
-        elif line.startswith(("rename from ", "copy from ", "rename to ", "copy to ")):
+        elif line.startswith(_GIT_MOVE_HEADERS):
             operation, direction, raw_path = line.split(" ", 2)
             actual_path = _path_from_patch(_decode_git_quoted_path(raw_path))
             expected_path = current_old if direction == "from" else current_new

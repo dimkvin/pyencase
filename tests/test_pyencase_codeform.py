@@ -167,11 +167,12 @@ def test_unpack_code_reports_touched_files_in_verbose_mode(tmp_path: Path, capsy
         ("a/old name.txt", "a/new name.txt"),
         ("a/old name.txt", "a/новое имя.txt"),
         ("a/старое имя.txt", "a/new name.txt"),
+        ("folder b/old file.txt", "folder b/new file.txt"),
     ],
 )
 def test_unpack_code_applies_git_rename(tmp_path: Path, old: str, new: str):
     source = _init_repo(tmp_path / "source")
-    (source / "a").mkdir()
+    (source / old).parent.mkdir(parents=True)
     (source / old).write_text("same content\n", encoding="utf-8")
     assert _git(source, "add", old).returncode == 0
     assert _git(source, "commit", "-m", "initial").returncode == 0
@@ -186,8 +187,7 @@ def test_unpack_code_applies_git_rename(tmp_path: Path, old: str, new: str):
     patch.write_bytes(diff.stdout)
 
     target = tmp_path / "target"
-    target.mkdir()
-    (target / "a").mkdir()
+    (target / old).parent.mkdir(parents=True)
     (target / old).write_text("same content\n", encoding="utf-8")
     assert unpack_code(patch, target) == 0
     assert not (target / old).exists()
@@ -215,21 +215,29 @@ def test_unpack_code_accepts_git_generated_paths_with_spaces(tmp_path: Path, fil
     assert target.read_text(encoding="utf-8") == "new\n"
 
 
-def test_unpack_code_rejects_mismatched_rename_paths_with_spaces(tmp_path: Path, capsys):
-    source = tmp_path / "old name.txt"
+@pytest.mark.parametrize(
+    ("prefix", "message"),
+    [
+        ("", "rename to не совпадает с diff --git"),
+        ("folder b/", "пути переименования или копирования не совпадают с diff --git"),
+    ],
+)
+def test_unpack_code_rejects_mismatched_rename_paths_with_spaces(tmp_path: Path, capsys, prefix: str, message: str):
+    source = tmp_path / f"{prefix}old name.txt"
+    source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text("same content\n", encoding="utf-8")
     patch = tmp_path / "rename.patch"
     patch.write_text(
-        "diff --git a/old name.txt b/new name.txt\n"
-        "similarity index 100%\nrename from old name.txt\nrename to other name.txt\n",
+        f"diff --git a/{prefix}old name.txt b/{prefix}new name.txt\n"
+        f"similarity index 100%\nrename from {prefix}old name.txt\nrename to {prefix}other name.txt\n",
         encoding="utf-8",
     )
 
     assert unpack_code(patch, tmp_path) == 1
-    assert "rename to не совпадает с diff --git" in capsys.readouterr().out
+    assert message in capsys.readouterr().out
     assert source.read_text(encoding="utf-8") == "same content\n"
-    assert not (tmp_path / "new name.txt").exists()
-    assert not (tmp_path / "other name.txt").exists()
+    assert not (tmp_path / f"{prefix}new name.txt").exists()
+    assert not (tmp_path / f"{prefix}other name.txt").exists()
 
 
 def test_unpack_code_accepts_quoted_paths_with_spaces(tmp_path: Path):
