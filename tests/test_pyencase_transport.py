@@ -93,8 +93,14 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
         assert bool(data["diagnostics"]) == (status == "rejected")
         assert target.read_bytes() == expected
         if status == "rejected":
-            feedback = _pyencase(project, "patch_feedback", str(patch), str(default_report))
+            feedback_path = tmp_path / "feedback.md"
+            feedback_args = ("patch_feedback", str(patch), str(default_report), "--output", str(feedback_path))
+            output = _pyencase(project, *feedback_args)
+            assert str(feedback_path) in output
+            feedback = feedback_path.read_text(encoding="utf-8")
             assert expected_hash in feedback
             assert "-    return 1" in feedback
+            _pyencase(project, *feedback_args, expected_code=1)
+            assert feedback_path.read_text(encoding="utf-8") == feedback
 
     assert not list(project.glob("*.rej"))

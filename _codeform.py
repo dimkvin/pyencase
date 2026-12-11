@@ -802,8 +802,8 @@ def _feedback_excerpts(patch: bytes, diagnostics: list[dict]) -> list[str]:
     return excerpts
 
 
-def patch_feedback(patch_path: Path, report_path: Path) -> int:
-    """Печатает диагностику и только те hunks, которые однозначно указаны в отчёте."""
+def patch_feedback(patch_path: Path, report_path: Path, *, output_path: Path | None = None) -> int:
+    """Выводит диагностику и hunks из отчёта в терминал или в новый файл."""
     try:
         patch = patch_path.read_bytes()
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -822,23 +822,36 @@ def patch_feedback(patch_path: Path, report_path: Path) -> int:
         print(f"[!] Не удалось собрать обратную связь: {exc}")
         return 1
 
-    print(f"Патч отклонён. SHA-256 исходного патча: {report['patch_sha256']}.")
-    print("Исправь только указанные изменения в исходном патче и верни новый полный патч.")
-    print("Если исходного патча нет в переписке, запроси его.\n")
-    print("Диагностика:")
-    for diagnostic in diagnostics:
-        print(json.dumps(diagnostic, ensure_ascii=False, separators=(",", ":")))
+    lines = [
+        f"Патч отклонён. SHA-256 исходного патча: {report['patch_sha256']}.",
+        "Исправь только указанные изменения в исходном патче и верни новый полный патч.",
+        "Если исходного патча нет в переписке, запроси его.",
+        "",
+        "Диагностика:",
+    ]
+    lines.extend(json.dumps(diagnostic, ensure_ascii=False, separators=(",", ":")) for diagnostic in diagnostics)
 
     excerpts = _feedback_excerpts(patch, diagnostics)
     if excerpts:
-        print("\nФрагменты исходного патча (номера hunks относятся к полному патчу):")
+        lines.extend(["", "Фрагменты исходного патча (номера hunks относятся к полному патчу):"])
         for excerpt in excerpts:
             fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", excerpt)), default=0))
-            print(f"{fence}diff")
-            print(excerpt, end="" if excerpt.endswith("\n") else "\n")
-            print(fence)
+            lines.extend([f"{fence}diff", excerpt.removesuffix("\n"), fence])
     else:
-        print("\nОтчёт не указывает однозначный фрагмент патча.")
+        lines.extend(["", "Отчёт не указывает однозначный фрагмент патча."])
+
+    feedback = "\n".join(lines) + "\n"
+    if output_path is None:
+        print(feedback, end="")
+        return 0
+
+    try:
+        with output_path.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(feedback)
+    except (OSError, UnicodeError) as exc:
+        print(f"[!] Не удалось сохранить обратную связь: {exc}")
+        return 1
+    print(f"[*] Обратная связь: {output_path}")
     return 0
 
 

@@ -254,6 +254,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     feedback_parser = subparsers.add_parser("patch_feedback", help="собрать для агента только проблемные hunks и диагностику")
     feedback_parser.add_argument("patch_file", type=Path, help="исходный патч")
     feedback_parser.add_argument("report_file", type=Path, help="JSON-отчёт unpack_code со статусом rejected")
+    feedback_parser.add_argument("--output", type=Path, help="сохранить обратную связь в новый Markdown-файл")
 
     vsix_parser = subparsers.add_parser(
         "vsix",
@@ -455,7 +456,7 @@ def _dispatch(argv: list[str]) -> int:
             )
 
         case "patch_feedback":
-            return patch_feedback(args.patch_file, args.report_file)
+            return patch_feedback(args.patch_file, args.report_file, output_path=args.output)
 
         case "help" | "HELP" | "НЕГР":
             parser.print_help()

@@ -294,12 +294,12 @@ pyencase unpack_code changes.patch
 Это подсказки для исправления патча; исходный вывод GNU patch тоже сохраняется.
 #### Если dry-run отклонил патч
 
-1. Выполни `pyencase patch_feedback changes.patch changes.patch.report.json`. Если
-   отчёт получил другое имя, подставь путь, который напечатал `unpack_code`.
-   Команда сверит SHA-256 и покажет диагностику и указанные в отчёте фрагменты.
-2. Отправь вывод в тот же чат и попроси вернуть **полный исправленный патч**.
+1. Выполни `pyencase patch_feedback changes.patch changes.patch.report.json --output feedback.md`.
+   Подставь путь отчёта, который напечатал `unpack_code`. Команда сверит SHA-256 и
+   сохранит диагностику и указанные в отчёте фрагменты в новый файл.
+2. Загрузи `feedback.md` в тот же веб-чат и попроси вернуть **полный исправленный патч**.
    Если агенту недоступен исходный патч, приложи его.
-3. Сохрани ответ как `changes-fixed.patch`. Проверь и примени:
+3. Скачай исправленный патч как `changes-fixed.patch`. Проверь и примени:
 
    ```bash
    pyencase unpack_code changes-fixed.patch --dry-run && pyencase unpack_code changes-fixed.patch
