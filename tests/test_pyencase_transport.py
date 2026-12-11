@@ -1,0 +1,84 @@
+"""Полный цикл передачи рабочего дерева через CLI, Git и GNU patch."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ENTRYPOINT = Path(__file__).resolve().parents[1] / "__main__.py"
+
+
+def _git(project: Path, *args: str) -> bytes:
+    return subprocess.check_output(["git", "-c", "core.autocrlf=false", *args], cwd=project)
+
+
+def _pyencase(project: Path, *args: str, expected_code: int = 0) -> None:
+    result = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), *args], cwd=project, capture_output=True, check=False,
+    )
+    assert result.returncode == expected_code, (result.stdout, result.stderr)
+
+
+@pytest.mark.parametrize("patch_format", ["git_diff", "context_diff"])
+def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "-q")
+    target = project / "app.py"
+    target.write_bytes(b"def value():\r\n    return 0")
+    _git(project, "add", "app.py")
+    _git(project, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+         "-c", "commit.gpgSign=false", "commit", "-qm", "Initial")
+    before = b"def value():\r\n    return 1"
+    after = b"def value():\r\n    return 2"
+    target.write_bytes(before)
+
+    snapshot = tmp_path / "project_dump.txt"
+    _pyencase(project, "pack_code", ".", str(snapshot))
+    dump = snapshot.read_bytes()
+    assert b"WORKTREE_DIRTY: yes\n" in dump
+    metadata = b"FILE: app.py\nLINE_ENDING: CRLF\nEOF_NEWLINE: no\n"
+    assert metadata in dump
+    _separator, snapshot_source = dump.split(metadata, 1)[1].split(b"\n", 1)
+    assert snapshot_source == before
+
+    patch = tmp_path / "changes.patch"
+    if patch_format == "git_diff":
+        agent = tmp_path / "agent"
+        agent.mkdir()
+        _git(agent, "init", "-q")
+        (agent / "app.py").write_bytes(snapshot_source)
+        _git(agent, "add", "app.py")
+        (agent / "app.py").write_bytes(snapshot_source.replace(b"return 1", b"return 2"))
+        patch.write_bytes(_git(agent, "diff", "--unified=3"))
+    else:
+        context, old = snapshot_source.split(b"\r\n")
+        patch.write_bytes(
+            b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@\n"
+            + b" " + context + b"\n-" + old + b"\n+    return 2\n"
+        )
+
+    report = tmp_path / "report.json"
+    args = ("unpack_code", str(patch), ".", "--report", str(report))
+    expected_hash = hashlib.sha256(patch.read_bytes()).hexdigest()
+    stale = before.replace(b"return 1", b"return 9")
+    for mode, status, original, expected, code in (
+        (("--dry-run",), "rejected", stale, stale, 1),
+        (("--dry-run",), "dry_run_passed", before, before, 0),
+        ((), "applied", before, after, 0),
+    ):
+        target.write_bytes(original)
+        _pyencase(project, *args, *mode, expected_code=code)
+        data = json.loads(report.read_text(encoding="utf-8"))
+        assert data["schema"] == "pyencase.patch-report.v1"
+        assert data["status"] == status
+        assert data["format"] == patch_format
+        assert data["patch_sha256"] == expected_hash
+        assert data["files"] == [{"operation": "UPDATE", "old_path": "app.py", "new_path": "app.py"}]
+        assert bool(data["diagnostics"]) == (status == "rejected")
+        assert target.read_bytes() == expected
+
+    assert not list(project.glob("*.rej"))
