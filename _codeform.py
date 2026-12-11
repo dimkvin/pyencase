@@ -8,10 +8,11 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
-from itertools import count
+from itertools import count, islice
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ._contextdiff import ContextDiffError, is_context_diff, normalize_context_diff
@@ -802,8 +803,46 @@ def _feedback_excerpts(patch: bytes, diagnostics: list[dict]) -> list[str]:
     return excerpts
 
 
-def patch_feedback(patch_path: Path, report_path: Path, *, output_path: Path | None = None) -> int:
-    """Выводит диагностику и hunks из отчёта в терминал или в новый файл."""
+def _feedback_source_context(selection: Sequence[str]) -> tuple[str, str]:
+    path, first, last = selection
+    try:
+        start, end = int(first), int(last)
+    except ValueError as exc:
+        raise ValueError("начало и конец диапазона должны быть целыми числами.") from exc
+    if not 1 <= start <= end:
+        raise ValueError("строки диапазона должны быть положительными и идти по порядку.")
+
+    relative = _safe_relative_path(path)
+    target = _target_path(Path.cwd(), relative)
+    if not target.is_file():
+        raise ValueError(f"{relative}: нужен обычный текстовый файл.")
+    with target.open(encoding="utf-8", newline="") as stream:
+        selected = list(islice(stream, start - 1, end))
+    if len(selected) != end - start + 1:
+        raise ValueError(f"{relative}: диапазон {start}–{end} выходит за конец файла.")
+    excerpt = "".join(selected)
+    if "\x00" in excerpt:
+        raise ValueError(f"{relative}: диапазон содержит двоичные данные.")
+
+    label = f"{relative}, строки {start}–{end} (LINE_ENDING: {_line_ending(excerpt)})"
+    if not excerpt.endswith(("\n", "\r")):
+        label += ", последняя строка без перевода строки"
+    return label, excerpt
+
+
+def _feedback_code_block(content: str, language: str = "") -> list[str]:
+    fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", content)), default=0))
+    return [f"{fence}{language}", content.removesuffix("\n"), fence]
+
+
+def patch_feedback(
+    patch_path: Path,
+    report_path: Path,
+    *,
+    output_path: Path | None = None,
+    context: Sequence[str] | None = None,
+) -> int:
+    """Выводит диагностику, hunks и явно запрошенные строки исходника."""
     try:
         patch = patch_path.read_bytes()
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -818,6 +857,7 @@ def patch_feedback(patch_path: Path, report_path: Path, *, output_path: Path | N
         diagnostics = report.get("diagnostics")
         if not isinstance(diagnostics, list) or not diagnostics or not all(isinstance(item, dict) for item in diagnostics):
             raise ValueError("отчёт не содержит диагностики.")
+        source_context = _feedback_source_context(context) if context is not None else None
     except (OSError, ValueError) as exc:
         print(f"[!] Не удалось собрать обратную связь: {exc}")
         return 1
@@ -835,10 +875,13 @@ def patch_feedback(patch_path: Path, report_path: Path, *, output_path: Path | N
     if excerpts:
         lines.extend(["", "Фрагменты исходного патча (номера hunks относятся к полному патчу):"])
         for excerpt in excerpts:
-            fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", excerpt)), default=0))
-            lines.extend([f"{fence}diff", excerpt.removesuffix("\n"), fence])
+            lines.extend(_feedback_code_block(excerpt, "diff"))
     else:
         lines.extend(["", "Отчёт не указывает однозначный фрагмент патча."])
+
+    if source_context is not None:
+        label, excerpt = source_context
+        lines.extend(["", f"Текущий исходник: {label}.", *_feedback_code_block(excerpt)])
 
     feedback = "\n".join(lines) + "\n"
     if output_path is None:

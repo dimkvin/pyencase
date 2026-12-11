@@ -100,7 +100,14 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
             feedback = feedback_path.read_text(encoding="utf-8")
             assert expected_hash in feedback
             assert "-    return 1" in feedback
+            assert "Текущий исходник:" not in feedback
             _pyencase(project, *feedback_args, expected_code=1)
             assert feedback_path.read_text(encoding="utf-8") == feedback
+            output = _pyencase(project, *feedback_args[:-2], "--context", "app.py", "2", "2")
+            source = output.split("Текущий исходник:", 1)[1]
+            assert "app.py, строки 2–2" in source
+            assert "без перевода строки" in source
+            assert "\n    return 9\n" in source
+            assert "def value" not in source
 
     assert not list(project.glob("*.rej"))

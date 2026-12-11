@@ -231,6 +231,29 @@ def test_feedback_does_not_guess_a_fragment(tmp_path: Path, capsys, status, corr
     assert "-old" not in feedback
 
 
+@pytest.mark.parametrize(
+    ("selection", "message"),
+    [
+        (("app.py", "0", "1"), "должны быть положительными"),
+        (("app.py", "1", "3"), "выходит за конец файла"),
+        (("../app.py", "1", "1"), "недопустимый компонент пути"),
+    ],
+)
+def test_feedback_rejects_invalid_context(tmp_path: Path, monkeypatch, capsys, selection, message):
+    (tmp_path / "app.py").write_text("stale\n", encoding="utf-8")
+    patch = _context_patch(tmp_path, "-old\n+new\n")
+    report_path = tmp_path / "report.json"
+    assert unpack_code(patch, tmp_path, dry_run=True, report_path=report_path) == 1
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "feedback.md"
+
+    assert patch_feedback(patch, report_path, output_path=output, context=selection) == 1
+
+    assert message in capsys.readouterr().out
+    assert not output.exists()
+
+
 def test_default_report_is_not_created_on_success(tmp_path: Path):
     target = tmp_path / "app.py"
     target.write_text("old\n", encoding="utf-8")
