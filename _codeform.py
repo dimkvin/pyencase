@@ -15,7 +15,7 @@ from io import BytesIO
 from itertools import count, islice
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from ._contextdiff import ContextDiffError, is_context_diff, normalize_context_diff
+from ._contextdiff import ContextDiffError, _quote_git_path, is_context_diff, normalize_context_diff
 
 # Не включаем форматы, которые обычно являются бинарными. SVG и drawio намеренно
 # оставлены: это текстовые XML-файлы, которые полезно передавать агенту.
@@ -440,6 +440,45 @@ def _take_git_token(line: str, offset: int) -> tuple[str, int]:
     return line[start:offset], offset
 
 
+def _git_header_paths(header: str) -> tuple[str, str]:
+    # Git не заключает путь в кавычки только из-за пробелов.
+    if header.startswith('"'):
+        old, offset = _take_git_token(header, 0)
+        new = header[offset:].lstrip()
+        if new.startswith("b/"):
+            return old, new
+    elif header.startswith("a/"):
+        old, quoted, new = header.partition(' "b/')
+        if quoted:
+            return old, _decode_git_quoted_path('"b/' + new)
+        splits = [match.start() for match in re.finditer(r" (?=b/)", header)]
+        if len(splits) > 1:
+            # Для обычного изменения оба пути одинаковы после удаления префиксов.
+            splits = [index for index in splits if header[2:index] == header[index + 3 :]]
+            if len(splits) != 1:
+                raise ValueError("неоднозначные пути в diff --git")
+        if splits:
+            index = splits[0]
+            return header[:index], header[index + 1 :]
+
+    old, offset = _take_git_token(header, 0)
+    new, end = _take_git_token(header, offset)
+    if header[end:].strip():
+        raise ValueError("лишние данные после путей в diff --git")
+    return old, new
+
+
+def _quote_gnu_patch_headers(patch: bytes) -> bytes:
+    """GNU patch ищет пути переименования в diff --git и требует кавычки для пробелов."""
+    def quote_header(match: re.Match[bytes]) -> bytes:
+        old, new = _git_header_paths(match[1].decode("utf-8", errors="surrogateescape"))
+        if not any(char.isspace() for char in old + new):
+            return match[0]
+        return f"diff --git {_quote_git_path(old)} {_quote_git_path(new)}".encode("utf-8")
+
+    return re.sub(rb"(?m)^diff --git ([^\r\n]+)", quote_header, patch)
+
+
 def _path_from_patch(raw: str, *, prefix: str | None = None) -> PurePosixPath | None:
     if raw == "/dev/null":
         return None
@@ -479,8 +518,7 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
             finish()
             found_git_header = True
             in_header = True
-            old_token, index = _take_git_token(line, len("diff --git "))
-            new_token, _index = _take_git_token(line, index)
+            old_token, new_token = _git_header_paths(line[len("diff --git ") :])
             current_old = _path_from_patch(old_token, prefix="a/")
             current_new = _path_from_patch(new_token, prefix="b/")
             continue
@@ -497,14 +535,12 @@ def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
         elif line.startswith("deleted file mode "):
             old_mode = line[len("deleted file mode ") :].strip()
             current_new = None
-        elif line.startswith("rename from "):
-            current_old = _path_from_patch(_decode_git_quoted_path(line[len("rename from ") :]))
-        elif line.startswith("rename to "):
-            current_new = _path_from_patch(_decode_git_quoted_path(line[len("rename to ") :]))
-        elif line.startswith("copy from "):
-            current_old = _path_from_patch(_decode_git_quoted_path(line[len("copy from ") :]))
-        elif line.startswith("copy to "):
-            current_new = _path_from_patch(_decode_git_quoted_path(line[len("copy to ") :]))
+        elif line.startswith(("rename from ", "copy from ", "rename to ", "copy to ")):
+            operation, direction, raw_path = line.split(" ", 2)
+            actual_path = _path_from_patch(_decode_git_quoted_path(raw_path))
+            expected_path = current_old if direction == "from" else current_new
+            if actual_path != expected_path:
+                raise ValueError(f"путь в заголовке {operation} {direction} не совпадает с diff --git")
         elif line.startswith("--- "):
             actual_old = _path_from_patch(_decode_git_quoted_path(line[4:]), prefix="a/")
             if found_git_header and actual_old != current_old:
@@ -1002,6 +1038,7 @@ def unpack_code(
             patch = normalize_context_diff(patch, root, changes)
             changes = _parse_patch_changes(patch)
             _validate_patch_paths(root, changes)
+        patch_for_gnu = patch if context_format else _quote_gnu_patch_headers(patch)
     except ContextDiffError as exc:
         print(f"[!] Патч отклонён до обращения к GNU patch: {exc}")
         report("rejected", exc.to_report())
@@ -1019,7 +1056,7 @@ def unpack_code(
             print(f"  {change.label}")
 
     # Сначала проверяем весь набор; до успешной проверки исходный проект не меняется.
-    check = _run_gnu_patch(executable, patch, root, dry_run=True, verbose=verbose)
+    check = _run_gnu_patch(executable, patch_for_gnu, root, dry_run=True, verbose=verbose)
     check_output = _patch_output(check)
     if check.returncode:
         message = check_output or "GNU patch не смог применить патч."
@@ -1038,7 +1075,7 @@ def unpack_code(
         report("dry_run_passed")
         return 0
 
-    applied = _run_gnu_patch(executable, patch, root, dry_run=False, verbose=verbose)
+    applied = _run_gnu_patch(executable, patch_for_gnu, root, dry_run=False, verbose=verbose)
     applied_output = _patch_output(applied)
     if applied.returncode:
         message = applied_output or "GNU patch завершился с ошибкой."

@@ -3,6 +3,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from pyencase._cli import _build_arg_parser
 from pyencase._codeform import pack_code, unpack_code
 
@@ -158,13 +160,22 @@ def test_unpack_code_reports_touched_files_in_verbose_mode(tmp_path: Path, capsy
     assert "UPDATE app.py" in capsys.readouterr().out
 
 
-def test_unpack_code_applies_git_rename(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("a/old.txt", "a/new.txt"),
+        ("a/old name.txt", "a/new name.txt"),
+        ("a/old name.txt", "a/новое имя.txt"),
+        ("a/старое имя.txt", "a/new name.txt"),
+    ],
+)
+def test_unpack_code_applies_git_rename(tmp_path: Path, old: str, new: str):
     source = _init_repo(tmp_path / "source")
     (source / "a").mkdir()
-    (source / "a" / "old.txt").write_text("same content\n", encoding="utf-8")
-    assert _git(source, "add", "a/old.txt").returncode == 0
+    (source / old).write_text("same content\n", encoding="utf-8")
+    assert _git(source, "add", old).returncode == 0
     assert _git(source, "commit", "-m", "initial").returncode == 0
-    assert _git(source, "mv", "a/old.txt", "a/new.txt").returncode == 0
+    assert _git(source, "mv", old, new).returncode == 0
     diff = subprocess.run(
         ["git", "-C", str(source), "diff", "--cached", "--find-renames"],
         capture_output=True,
@@ -177,10 +188,48 @@ def test_unpack_code_applies_git_rename(tmp_path: Path):
     target = tmp_path / "target"
     target.mkdir()
     (target / "a").mkdir()
-    (target / "a" / "old.txt").write_text("same content\n", encoding="utf-8")
+    (target / old).write_text("same content\n", encoding="utf-8")
     assert unpack_code(patch, target) == 0
-    assert not (target / "a" / "old.txt").exists()
-    assert (target / "a" / "new.txt").read_text(encoding="utf-8") == "same content\n"
+    assert not (target / old).exists()
+    assert (target / new).read_text(encoding="utf-8") == "same content\n"
+
+
+@pytest.mark.parametrize("filename", ["app config.py", "folder b/app config.py"])
+def test_unpack_code_accepts_git_generated_paths_with_spaces(tmp_path: Path, filename: str):
+    project = _init_repo(tmp_path / "project")
+    target = project / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("old\n", encoding="utf-8")
+    assert _git(project, "add", filename).returncode == 0
+    target.write_text("new\n", encoding="utf-8")
+    patch_data = _git(project, "diff", "--unified=3")
+    assert patch_data.returncode == 0
+    assert patch_data.stdout.startswith(f"diff --git a/{filename} b/{filename}\n".encode())
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(patch_data.stdout)
+    target.write_text("old\n", encoding="utf-8")
+
+    assert unpack_code(patch, project, dry_run=True) == 0
+    assert target.read_text(encoding="utf-8") == "old\n"
+    assert unpack_code(patch, project) == 0
+    assert target.read_text(encoding="utf-8") == "new\n"
+
+
+def test_unpack_code_rejects_mismatched_rename_paths_with_spaces(tmp_path: Path, capsys):
+    source = tmp_path / "old name.txt"
+    source.write_text("same content\n", encoding="utf-8")
+    patch = tmp_path / "rename.patch"
+    patch.write_text(
+        "diff --git a/old name.txt b/new name.txt\n"
+        "similarity index 100%\nrename from old name.txt\nrename to other name.txt\n",
+        encoding="utf-8",
+    )
+
+    assert unpack_code(patch, tmp_path) == 1
+    assert "rename to не совпадает с diff --git" in capsys.readouterr().out
+    assert source.read_text(encoding="utf-8") == "same content\n"
+    assert not (tmp_path / "new name.txt").exists()
+    assert not (tmp_path / "other name.txt").exists()
 
 
 def test_unpack_code_accepts_quoted_paths_with_spaces(tmp_path: Path):
