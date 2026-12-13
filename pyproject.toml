@@ -4,6 +4,8 @@ version = "0.1.1"
 description = "Пачка инструментов для сборки проектов"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Дмитрий (Dimkvin)", email = "dimkvin@ya.ru" },
 ]
@@ -32,7 +34,7 @@ Author = "https://t.me/Dimkvin"
 pyencase = "pyencase.__main__:cli_entrypoint"
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
