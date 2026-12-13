@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+from codecs import BOM_UTF8
 from pathlib import Path
 
 import pytest
@@ -353,9 +354,11 @@ def test_context_feedback_selects_the_failed_hunk(tmp_path: Path, capsys):
     [
         (b"```diff\n", b"```\n", b"@@\n", "context_diff"),
         (b"~~~patch\r\n", b"~~~\r\n", b"@@ -1,2 +1,2 @@\n", "git_diff"),
+        (BOM_UTF8, b"", b"@@ -1,2 +1,2 @@\n", "git_diff"),
+        (BOM_UTF8 + b"```diff\n", b"```\n", b"@@\n", "context_diff"),
     ],
 )
-def test_fenced_patch_hash_and_feedback_preserve_copied_text(
+def test_chat_patch_hash_and_feedback_preserve_copied_text(
     tmp_path: Path, capsys, opening, closing, hunk, patch_format,
 ):
     target = tmp_path / "app.py"

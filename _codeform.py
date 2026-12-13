@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 from bisect import bisect_right
+from codecs import BOM_UTF8
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -906,7 +907,8 @@ def _write_unpack_report(
 
 
 def _unwrap_patch(patch: bytes) -> bytes:
-    """Снимает одно внешнее Markdown-ограждение, не трогая строки патча."""
+    """Снимает UTF-8 BOM и внешнее Markdown-ограждение, не трогая строки патча."""
+    patch = patch.removeprefix(BOM_UTF8)
     opening = _PATCH_FENCE.match(patch)
     if opening is None:
         return patch
