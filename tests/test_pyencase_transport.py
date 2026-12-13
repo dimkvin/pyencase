@@ -117,3 +117,35 @@ def test_snapshot_to_patch_report(tmp_path: Path, patch_format: str):
             assert "private" not in config_context
 
     assert not list(project.glob("*.rej"))
+
+
+@pytest.mark.parametrize("patch_format", ["git_diff", "context_diff"])
+def test_unicode_separator_stays_inside_patch_line(tmp_path: Path, patch_format: str):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = project / "app.py"
+    before = 'value = "before\u2028@@literal"\n'.encode()
+    after = before.replace(b"before", b"after")
+    target.write_bytes(before)
+    patch = tmp_path / "changes.patch"
+    if patch_format == "git_diff":
+        _git(project, "init", "-q")
+        _git(project, "add", "app.py")
+        target.write_bytes(after)
+        patch.write_bytes(_git(project, "diff", "--unified=3"))
+        target.write_bytes(before)
+    else:
+        patch.write_bytes(
+            b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@\n"
+            + b"-" + before + b"+" + after
+        )
+    report_path = tmp_path / "report.json"
+
+    _pyencase(project, "unpack_code", str(patch), "--dry-run", "--report", str(report_path))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "dry_run_passed"
+    assert report["format"] == patch_format
+    assert target.read_bytes() == before
+
+    _pyencase(project, "unpack_code", str(patch))
+    assert target.read_bytes() == after

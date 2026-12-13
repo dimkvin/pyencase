@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Iterable
+from io import StringIO
 from pathlib import Path, PurePosixPath
 
 _GIT_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
@@ -40,16 +41,23 @@ class ContextDiffError(ValueError):
         return result
 
 
+def _split_text_lines(text: str, *, keepends: bool = False) -> list[str]:
+    """Разбивает по LF, CRLF и CR, оставляя прочие символы Unicode внутри строки."""
+    with StringIO(text, newline="") as stream:
+        lines = stream.readlines()
+    return lines if keepends else [line.rstrip("\r\n") for line in lines]
+
+
 def is_context_diff(patch: bytes) -> bool:
     """Return True when at least one hunk uses count-free ``@@`` syntax."""
     text = patch.decode("utf-8", errors="surrogateescape")
-    hunks = [line for line in text.splitlines() if line.startswith("@@")]
+    hunks = [line for line in _split_text_lines(text) if line.startswith("@@")]
     return bool(hunks) and any(not _GIT_HUNK.match(line) for line in hunks)
 
 
 def _parse_context_sections(patch: bytes) -> list[list[list[tuple[str, str]]]]:
     text = patch.decode("utf-8", errors="strict")
-    lines = text.splitlines()
+    lines = _split_text_lines(text)
     sections: list[list[list[tuple[str, str]]]] = []
     index = 0
 
@@ -202,7 +210,7 @@ def _locate_hunk(path: str, original: list[str], body: list[tuple[str, str]], nu
 
 
 def _apply_update(path: str, source: str, hunks: list[list[tuple[str, str]]]) -> str:
-    original = source.splitlines(keepends=True)
+    original = _split_text_lines(source, keepends=True)
     located = [
         (*_locate_hunk(path, original, hunk, number), number)
         for number, hunk in enumerate(hunks, 1)
@@ -267,8 +275,8 @@ def _make_git_patch(old_path, new_path, old_text: str, new_text: str) -> bytes:
         to_name = _quote_git_path("b/" + new_name)
 
     diff_lines = list(difflib.unified_diff(
-        old_text.splitlines(keepends=True),
-        new_text.splitlines(keepends=True),
+        _split_text_lines(old_text, keepends=True),
+        _split_text_lines(new_text, keepends=True),
         fromfile=from_name,
         tofile=to_name,
         n=3,

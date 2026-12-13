@@ -17,7 +17,7 @@ from io import BytesIO
 from itertools import count, islice
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from ._contextdiff import ContextDiffError, _quote_git_path, is_context_diff, normalize_context_diff
+from ._contextdiff import ContextDiffError, _quote_git_path, _split_text_lines, is_context_diff, normalize_context_diff
 
 # Не включаем форматы, которые обычно являются бинарными. SVG и drawio намеренно
 # оставлены: это текстовые XML-файлы, которые полезно передавать агенту.
@@ -527,7 +527,7 @@ def _path_from_patch(raw: str, *, prefix: str | None = None) -> PurePosixPath | 
 def _parse_patch_changes(patch: bytes) -> list[PatchChange]:
     """Извлекает затрагиваемые пути из обычного unified Git diff для preflight."""
     text = patch.decode("utf-8", errors="surrogateescape")
-    lines = text.splitlines()
+    lines = _split_text_lines(text)
     changes: list[PatchChange] = []
     current_old: PurePosixPath | None = None
     current_new: PurePosixPath | None = None
