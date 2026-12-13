@@ -226,6 +226,7 @@ def test_nuitka_onefile_embeds_configured_binary_dirs_without_sidecar(conf, monk
         assert (stage / "libxz.dll").read_bytes() == b"vendor-dll"
         assert "executable: 'yes'" in config_text
         assert "suffixes:" in config_text and "'dll'" in config_text
+        assert config_text.count("dest_path: 'DiskStreamTools'") == 2
         output_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-dir="))
         filename = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--output-filename="))
         seen["filename"] = filename

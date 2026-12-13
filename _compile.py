@@ -294,7 +294,7 @@ def _prepare_onefile_binary_dirs(output_dir: Path):
                 shutil.copy2(binary, staged / binary.name)
 
             quoted_stage = stage_name.replace("'", "''")
-            quoted_target = (Path("output_dir") / target).as_posix().replace("'", "''")
+            quoted_target = target.as_posix().replace("'", "''")
             config_entries.extend([
                 "    - from_filenames:",
                 f"        relative_path: '{quoted_stage}'",
