@@ -140,8 +140,6 @@ def test_nuitka_can_disable_package_mode_explicitly(conf, monkeypatch):
 
 
 def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf, monkeypatch, tmp_path):
-    from pyencase import _installer
-
     output = tmp_path / "output"
     vendor = tmp_path / "vendor_tools"
     vendor.mkdir()

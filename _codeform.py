@@ -88,8 +88,7 @@ def _git(root: Path, *args: str, input_data: bytes | None = None) -> subprocess.
     return subprocess.run(
         ["git", "-C", str(root), *args],
         input=input_data,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=False,
     )
 
@@ -508,7 +507,7 @@ def _quote_gnu_patch_headers(patch: bytes) -> bytes:
         old, new = _git_header_paths(raw_paths.decode("utf-8", errors="surrogateescape"), following)
         if any(char.isspace() for char in old + new):
             ending = b"\r" if header.endswith(b"\r") else b""
-            header = f"diff --git {_quote_git_path(old)} {_quote_git_path(new)}".encode("utf-8") + ending
+            header = f"diff --git {_quote_git_path(old)} {_quote_git_path(new)}".encode() + ending
         output.extend((header, newline, body))
     return b"".join(output)
 
@@ -675,8 +674,7 @@ def _run_gnu_patch(
     return subprocess.run(
         command,
         input=patch_data,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         env=env,
         check=False,
     )
