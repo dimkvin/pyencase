@@ -139,7 +139,10 @@ def test_nuitka_can_disable_package_mode_explicitly(conf, monkeypatch):
     assert "--python-flag=-m" not in args
 
 
-def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf, monkeypatch, tmp_path):
+@pytest.mark.parametrize("onefile_binary_dirs", [{}, {"vendor_tools": "DiskStreamTools"}])
+def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(
+    conf, monkeypatch, tmp_path, onefile_binary_dirs,
+):
     output = tmp_path / "output"
     vendor = tmp_path / "vendor_tools"
     vendor.mkdir()
@@ -154,7 +157,12 @@ def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf
             "vendor_data_dirs": ["vendor_tools"],
             "vendor_exclude": ["README.md"],
         },
-        "nuitka": {"python_flags": ["-m"], "plugins": ["pyside6"], "lto": "no"},
+        "nuitka": {
+            "python_flags": ["-m"],
+            "plugins": ["pyside6"],
+            "lto": "no",
+            "onefile_binary_dirs": onefile_binary_dirs,
+        },
     })
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(_compile, "_output_dir", lambda: output)
@@ -178,6 +186,7 @@ def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(conf
     assert seen["entrypoint"] == Path("src/my_app")
     assert "--onefile" in args
     assert "--standalone" not in args
+    assert not any(arg.startswith("--user-package-configuration-file=") for arg in args)
     assert "--python-flag=-m" in args
     assert "--enable-plugins=pyside6" in args
     assert "--lto=no" in args

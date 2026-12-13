@@ -239,10 +239,8 @@ def _prepare_onefile_binary_dirs(output_dir: Path):
     configured = (conf.get("nuitka") or {}).get("onefile_binary_dirs") or {}
     if not isinstance(configured, dict):
         raise ValueError("[tool.pyencase.nuitka].onefile_binary_dirs должен быть TOML-словарём.")
-    if not configured:
+    if not configured or current_platform().name != "windows":
         return [], set(), [], None
-    if current_platform().name != "windows":
-        raise ValueError("onefile_binary_dirs пока поддерживается только для Windows EXE/DLL.")
 
     package_name = str(conf["modname"])
     package_dir = Path(str(conf["src_path"])) / package_name
