@@ -129,6 +129,7 @@ def test_nuitka_forwards_configured_python_flags_in_both_build_modes(conf, monke
 
     assert args.count("--python-flag=-m") == 1
     assert args.count("--python-flag=-u") == 1
+    assert "--noinclude-unittest-mode=allow" in args
 
 
 def test_nuitka_can_disable_package_mode_explicitly(conf, monkeypatch):
@@ -185,6 +186,7 @@ def test_nuitka_onefile_builds_a_portable_executable_and_copies_vendor_data(
     args = seen["args"]
     assert seen["entrypoint"] == Path("src/my_app")
     assert "--onefile" in args
+    assert "--noinclude-unittest-mode=allow" in args
     assert "--standalone" not in args
     assert not any(arg.startswith("--user-package-configuration-file=") for arg in args)
     assert "--python-flag=-m" in args

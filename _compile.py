@@ -362,7 +362,8 @@ def pack_from_nuitka_onefile() -> bool:
         "--noinclude-default-mode=error",
         "--noinclude-pytest-mode=nofollow",
         "--noinclude-setuptools-mode=nofollow",
-        "--noinclude-unittest-mode=nofollow",
+        # unittest.mock is a runtime dependency of packages such as invoke.
+        "--noinclude-unittest-mode=allow",
         "--onefile",
         f"--product-version={str(conf['version']).rsplit(' ')[0]}",
         "--deployment",
@@ -447,7 +448,8 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
         "--noinclude-default-mode=error",
         "--noinclude-pytest-mode=nofollow",
         "--noinclude-setuptools-mode=nofollow",
-        "--noinclude-unittest-mode=nofollow",
+        # unittest.mock is a runtime dependency of packages such as invoke.
+        "--noinclude-unittest-mode=allow",
     ]
 
     plugins = nuitka_plugins()
