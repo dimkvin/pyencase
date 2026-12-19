@@ -1,0 +1,128 @@
+<p align="center"><img src="docs/pyencase.svg" width="112" alt="pyencase"></p>
+<h1 align="center">pyencase</h1>
+<p align="center">
+  <strong>From a fresh checkout to a native installer</strong><br>
+  <a href="README.md">Русская версия</a> ·
+  <a href="example_pyproject.toml">Configuration example</a> ·
+  <a href="https://github.com/dimkvin/pyencase/issues">Issues</a>
+</p>
+
+pyencase prepares Python environments, runs applications from source and builds native packages for Linux, Windows and macOS. It supports Qt resource generation, Nuitka, PyInstaller and multiple build targets. [DiskStream](https://github.com/dimkvin/DiskStream) is an example of a project using it.
+
+## Installation
+
+Run commands from the **application project directory**, next to its `pyproject.toml`. Only run code from repositories you trust. Dependency installation, build hooks and the application can execute arbitrary code.
+
+### Standalone command
+
+With Git, Python 3.11+ and pipx:
+
+```bash
+pipx install git+https://github.com/dimkvin/pyencase.git
+pyencase run
+```
+
+Alternatively, install into a dedicated tools environment with `python -m pip install git+https://github.com/dimkvin/pyencase.git`.
+
+### Git submodule
+
+To pin pyencase to a project, add it once and commit the submodule reference:
+
+```bash
+git submodule add https://github.com/dimkvin/pyencase.git tools/pyencase
+python3 -m tools.pyencase run
+```
+
+For an existing checkout, use `git submodule update --init --recursive` instead of `git submodule add`. On Windows use `py -3` where appropriate. The launcher understands Python 3.8+; the command layer requires Python 3.11+ in the project environment. CLI diagnostics are primarily in Russian.
+
+For builds, include `tools/pyencase` in `[tool.uv.workspace].members` so the build tools are installed in the project environment. See [example_pyproject.toml](example_pyproject.toml).
+
+## Run a module or script
+
+```bash
+pyencase run
+pyencase run -- --help                 # pass --help to your application
+pyencase run --target 2 -- "two words"
+pyencase run --no-terminal             # suppress the separate traceback window
+```
+
+The launcher checks submodules, locates or downloads `uv`, syncs `.venv`, converts configured Qt forms/resources and runs your project. Normal stdin and stdout remain available for interactive and terminal applications. The working directory is the project root.
+
+`run` looks for a package containing `__main__.py` or a Python module named after `[project].name`, replacing hyphens with underscores. It checks `src/` and the project root, then tries `main.py` in the root and source directory. Use `src_path` to change the source directory. To override discovery, choose one of these forms:
+
+```toml
+[tool.pyencase]
+run = "my_app.gui"              # python -m my_app.gui
+# run = "scripts/start.py"      # script relative to the project root
+```
+
+On a nonzero application exit, the launcher shows the exit code and the tail of stderr in a separate terminal. Press Enter to close it. Linux uses the desktop terminal launcher or a common emulator, Windows requests a new console, and macOS uses Terminal. The popup is skipped in CI, on headless Linux and on Ctrl+C. Errors during environment preparation appear in the launcher diagnostics. A program that exits without printing an exception may only report an exit code.
+
+## Environments and troubleshooting
+
+`run` creates `uv.lock` if needed. It uses `uv sync --all-extras --all-packages --inexact` to preserve extra installed packages. A stamp tracks project metadata, the lockfile and pyencase metadata. Subsequent runs reuse a current environment. Other project commands use the current interpreter in projects with neither `uv.lock` nor `[tool.uv]`.
+
+The launcher retries after repairs, with a six-round limit. It can retry TLS with system certificates or use cached packages when offline. Build preflight checks compilers and platform tools before compilation. System package installation requires confirmation. `doctor` reports readiness after environment preparation. Review `output/pyencase.log` and remove sensitive information before sharing.
+
+| Variable | Purpose |
+|---|---|
+| `PYENCASE_UV` | Explicit path to a working uv binary |
+| `PYENCASE_UV_VERSION` | Pin the uv version to download |
+| `UV_PROJECT_ENVIRONMENT` | Override the `.venv` location |
+| `PYENCASE_ISCC` | Path to the Inno Setup compiler |
+| `PYENCASE_NO_BOOTSTRAP=1` | Bypass preparation and use the current interpreter |
+| `SSL_CERT_FILE`, `HTTPS_PROXY` | Certificate and proxy settings |
+
+## Build and distribute
+
+Start with the [annotated configuration](example_pyproject.toml). Set the project name, version and dependencies under `[project]`. Set `homename`, `src_path`, `icon` and optionally `display_name` and `output_dir` under `[tool.pyencase]`. Native builds expect a package with `__main__.py`; the `run` override only controls source execution.
+
+```bash
+pyencase doctor
+pyencase build                  # compile with Nuitka
+pyencase make                   # compile and create an installer
+pyencase installer              # package an existing build
+pyencase make_nuitka_onefile    # portable directory
+pyencase make_pyinstaller       # alternate build backend
+pyencase flash /media/usb       # copy the package
+pyencase upgrade                # explicitly upgrade dependencies
+pyencase help
+```
+
+Build on the target OS and architecture. The default output directory is `output/`. Copy the entire `output/portable/` directory, including sidecar dependencies. Check licenses before redistributing binaries.
+
+| Platform | Output | Typical requirements |
+|---|---|---|
+| Linux | `.dist/` and `.deb` | GCC, Python headers, patchelf, dpkg-deb |
+| Windows | `.dist/` and Inno Setup `.exe` | Inno Setup, MSVC or MinGW |
+| macOS | `.app` and `.dmg` | Xcode Command Line Tools, codesign, hdiutil |
+
+`make` can reuse a matching release build fingerprint. `build` always recompiles. Under `[tool.pyencase.nuitka]` configure Python flags, plugins, LTO, file metadata, Qt translations and Windows onefile binary directories. Use `[tool.pyencase.installer]` for installer settings and vendor files. An ad hoc macOS signature may require explicit approval in Gatekeeper.
+
+For several applications use `[[tool.pyencase.targets]]` tables. Each inherits common settings. Targets are numbered from 1. `pyencase build 2` selects the second; `pyencase build all` builds every target. `run` launches one target at a time.
+
+## Qt and developer tools
+
+- `convert_ui` generates Python files from configured `.ui` and `.qrc` files. `designer` opens Qt Designer.
+- `screenshot app.py preview --wait-ms 500` captures visible Qt windows offscreen.
+- `scene scenario.py --out shots` runs a Python `run(stage)` function. Use `stage.click(widget)`, `stage.wait(ms)`, `stage.shot(widget, name)` and `stage.describe(window)` to document states. `--live` uses a real display.
+- `vsix ms-python.vscode-pylance --platform linux-x64` prints an extension download URL for offline use.
+
+### Sharing a text snapshot and reviewing patches
+
+`pyencase pack_code` reads tracked and unignored files from the Git working tree, including local edits. It skips binary files, symlinks, submodule contents and `.pyencase-backup`. The snapshot records the branch, HEAD, dirty state and a content hash. Inspect the snapshot for secrets before sharing.
+
+```bash
+pyencase unpack_code changes.patch --dry-run
+pyencase unpack_code changes.patch
+```
+
+Review the diff first and use a clean worktree. GNU patch is required. If a check fails, use `pyencase patch_feedback changes.patch changes.patch.report.json` with the actual report path. Inspect `git status` after an application failure: some changes may already be present. Restore from Git if needed.
+
+## Contributing and license
+
+Run `python -m pytest` from the pyencase repository. Git, GNU patch, PySide6 and uv are needed for full coverage. The tests use the checkout directly and do not build native installers.
+
+Issues and pull requests are welcome in Russian or English. Include the OS, Python and uv versions, the command, expected behavior and a minimal project. Redact secrets from logs.
+
+pyencase is distributed under the [MIT License](LICENSE). Third-party dependencies and packaged applications retain their own licenses.

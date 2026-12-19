@@ -1,7 +1,7 @@
 [project]
 name = "pyencase"
 version = "0.2.0"
-description = "Пачка инструментов для сборки проектов"
+description = "Запуск Python-проектов и сборка приложений / Run Python projects and build native packages"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -28,6 +28,9 @@ nogit = [
 ]
 
 [project.urls]
+Repository = "https://github.com/dimkvin/pyencase"
+Issues = "https://github.com/dimkvin/pyencase/issues"
+Documentation = "https://github.com/dimkvin/pyencase/blob/main/README.en.md"
 Author = "https://t.me/Dimkvin"
 
 [project.scripts]

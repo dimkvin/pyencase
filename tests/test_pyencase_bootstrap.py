@@ -213,6 +213,24 @@ def run_pyencase(root: Path, *args: str, **env) -> subprocess.CompletedProcess:
 
 
 @needs_uv
+def test_run_bootstraps_plain_project_and_does_not_repeat_app_exit_75(mini_project):
+    (mini_project / "pyproject.toml").write_text(MINI_PYPROJECT.split("[tool.uv]")[0], encoding="utf-8")
+    (mini_project / "main.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "assert Path(sys.prefix) == Path.cwd() / '.venv'\n"
+        "assert sys.argv[1:] == ['--flag', 'two words']\n"
+        "print('APP_STARTED')\n"
+        "raise SystemExit(75)\n",
+        encoding="utf-8",
+    )
+    result = run_pyencase(mini_project, "run", "--no-terminal", "--", "--flag", "two words")
+    assert result.returncode == 75, result.stdout + result.stderr
+    assert result.stdout.count("APP_STARTED") == 1
+    assert (mini_project / "uv.lock").is_file()
+
+
+@needs_uv
 def test_fresh_clone_gets_its_environment_and_then_runs_the_command(mini_project):
     result = run_pyencase(mini_project, "convert_ui")
 

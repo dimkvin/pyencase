@@ -85,6 +85,8 @@ members = ["tools/pyencase"]
 # только в самом конце файла (или секции)
 
 [tool.pyencase]
+# run = "myproject"  # python -m myproject; по умолчанию берётся project.name
+# run = "scripts/main.py"  # вместо модуля можно указать скрипт от корня проекта
 # ---- обязательные для большинства команд ----
 #
 # ПРОЕКТ С ОДНОЙ ЦЕЛЬЮ СБОРКИ (обычный случай) - homename/src_path/icon прямо

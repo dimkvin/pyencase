@@ -60,6 +60,7 @@ COMMAND_LEVELS = {
     "vsix": LEVEL_NONE,
     "sync": LEVEL_SUBMODULES,
     "upgrade": LEVEL_ENV,
+    "run": LEVEL_ENV,
     "make": LEVEL_ENV,
     "build": LEVEL_ENV,
     "make_nuitka": LEVEL_ENV,
@@ -173,6 +174,8 @@ def _one_pass(package: str, args: List[str]) -> int:
     EXIT_RESTART - что-то починили, надо начинать сначала; иначе - код команды/ошибки"""
 
     command = first_command(args)
+    if args in (["run", "--help"], ["run", "-h"]):
+        return _run_cli(args)
     level = COMMAND_LEVELS.get(command or "", LEVEL_NONE)
     package_dir = Path(__file__).resolve().parent
 
@@ -198,12 +201,12 @@ def _one_pass(package: str, args: List[str]) -> int:
     if problem is not None:
         return handle_problem(problem)
 
-    if not _env.is_uv_managed(root):
+    if command != "run" and not _env.is_uv_managed(root):
         return _run_cli(args)
         # проект без uv.lock/[tool.uv] (например pip-установленный pyencase на чужом
         # проекте) - окружение там не наше дело, работаем как раньше, в текущем python
 
-    problem = _env.check_venv(root, package_dir)
+    problem = _env.check_venv(root, package_dir, inexact=command == "run")
     if problem is not None:
         return handle_problem(problem)
 
@@ -213,6 +216,10 @@ def _one_pass(package: str, args: List[str]) -> int:
 
     env = dict(os.environ)
     env[READY_ENV] = str(venv)
+    if command == "run":
+        # Установленная отдельно команда не обязана быть зависимостью проекта.
+        # Загружаем этот же pyencase, не добавляя чужой site-packages в PYTHONPATH.
+        return subprocess.run([str(_env.venv_python(venv)), str(package_dir / "__main__.py"), *args], env=env).returncode
     return subprocess.run([str(_env.venv_python(venv)), "-m", package, *args], env=env).returncode
 
 
@@ -237,6 +244,9 @@ def main(package: str, args: List[str]) -> int:
         rounds = 1
 
         while owner and code == EXIT_RESTART:
+            # Код 75 может вернуть само приложение. Повторять его запуск нельзя.
+            if first_command(args) == "run" and "app-exit-75" in Path(state_path).read_text(encoding="utf-8").splitlines():
+                break
             if rounds >= MAX_ROUNDS:
                 report_problem(
                     Problem(

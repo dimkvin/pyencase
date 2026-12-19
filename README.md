@@ -1,25 +1,72 @@
-# pyencase
+<p align="center"><img src="docs/pyencase.svg" width="112" alt="pyencase"></p>
+<h1 align="center">pyencase</h1>
+<p align="center">
+  <strong>От первого запуска Python-проекта до установщика</strong><br>
+  Run Python projects from source and build native packages for Linux, Windows and macOS.<br>
+  <a href="README.en.md"><strong>English guide</strong></a> ·
+  <a href="example_pyproject.toml">Пример конфигурации / Example</a> ·
+  <a href="https://github.com/dimkvin/pyencase/issues">Обратная связь / Issues</a>
+</p>
 
-Модуль распространённых операций Python для кросплатформерной разработки.
+Клонировал проект, а в нём нет окружения, зависимостей и сгенерированных форм Qt? Из каталога с `pyproject.toml` выполни:
 
-### Установка
-
+```bash
+pyencase run
 ```
-pip install pyencase
+
+pyencase проверит Git-подмодули, найдёт или скачает `uv`, подготовит `.venv`, обновит настроенные `.ui` и `.qrc` и запустит приложение. Для сборки есть Nuitka и PyInstaller, для распространения — `.deb`, Inno Setup и `.dmg`. Один из проектов, который использует pyencase, — [DiskStream](https://github.com/dimkvin/DiskStream).
+
+*Run from the directory containing `pyproject.toml`. The launcher prepares the environment automatically. Use `pyencase run -- --help` to pass arguments to the app. Only run projects you trust.*
+
+## Установка / Installation
+
+**Отдельная команда** (Git и Python 3.11+, в изолированном окружении):
+
+```bash
+pipx install git+https://github.com/dimkvin/pyencase.git
 ```
 
-Запускать нужно из корня проекта, который собираем (там, где его pyproject.toml).
+Или в активированном окружении инструментов: `python -m pip install git+https://github.com/dimkvin/pyencase.git`.
 
-### Запуск
+**Подмодуль проекта** (системный Python от 3.8 для загрузчика):
 
-Если поставлен через pip:
+```bash
+git submodule add https://github.com/dimkvin/pyencase.git tools/pyencase
+python3 -m tools.pyencase run
+```
+
+Если подмодуль уже зарегистрирован, вместо `git submodule add` выполни `git submodule update --init --recursive`. В Windows можно использовать `py -3` вместо `python3`. Для сборки добавь `tools/pyencase` в участники `[tool.uv.workspace]`, как в [примере](example_pyproject.toml).
+
+## Запуск модуля или скрипта / Run from source
+
+Команда `run` создаёт `uv.lock`, если его ещё нет. Синхронизация `uv sync --all-extras --all-packages --inexact` сохраняет дополнительные пакеты. Для повторного запуска с неизменившейся конфигурацией pyencase использует готовое окружение. Запускай только доверенные проекты: установка зависимостей и само приложение выполняют код.
+
+По умолчанию pyencase ищет пакет с `__main__.py` или модуль `.py` по имени `[project].name` (дефис становится подчёркиванием) в `src/` и корне проекта. Запасной вариант — `main.py` в корне или `src/`. Вместо `src/` можно задать `src_path`. Для явного выбора добавь **один** вариант в `pyproject.toml`:
+
+```toml
+[tool.pyencase]
+run = "my_app.gui"   # python -m my_app.gui
+# run = "scripts/start.py"  # путь от корня проекта
+```
+
+```bash
+pyencase run -- --lang en       # аргументы приложения после --
+pyencase run --target 2         # вторая цель из [[tool.pyencase.targets]]
+pyencase run --no-terminal      # оставить ошибку в текущей консоли
+```
+
+При ненулевом коде выхода приложения pyencase показывает последние сообщения `stderr` с трассировкой в отдельном терминале. **Enter** закрывает просмотр. В Linux выбирается системный терминал, в Windows — новая консоль, в macOS — Terminal. В CI, без графической сессии Linux и при прерывании через Ctrl+C новое окно не открывается. Ошибки подготовки окружения диагностирует сам загрузчик.
+
+*Use `run = "package.module"` or `run = "path/to/script.py"`. On failure a separate terminal shows the end of stderr. Use `--no-terminal` to suppress it.*
+
+## Команды / Commands
 
 ```
 pyencase make             # залпом: сборка Nuitka'й + системный пакет
 pyencase build            # только сборка, без пакета
 pyencase installer        # упаковать уже готовую сборку
 pyencase flash /media/usb # скопировать готовый пакет в папку (флешку)
-pyencase doctor           # готова ли машина к сборке (ничего не меняет)
+pyencase doctor           # диагностика после подготовки окружения
 pyencase pack_code        # полный текстовый снимок проекта для ИИ
 pyencase unpack_code changes.patch --dry-run  # проверить Git Patch без изменений
 pyencase unpack_code changes.patch             # применить Git Patch
@@ -32,7 +79,7 @@ pyencase help             # полный список команд
 
 ### Свежий клон -> одна команда
 
-Любая команда, которой нужен проект (`make`, `build`, `installer`, `convert_ui`,
+Любая команда, которой нужен проект (`run`, `make`, `build`, `installer`, `convert_ui`,
 `upgrade`, `designer`, `doctor`), сначала приводит машину в порядок и лишь потом
 выполняется (модуль `_bootstrap`):
 
@@ -72,7 +119,7 @@ pyencase help             # полный список команд
 
 `python3 -m tools.pyencase doctor` (или `make doctor`) - отчёт о готовности машины: ОС и
 менеджер пакетов, python, uv, окружение, сабмодули, все инструменты сборки с командой
-установки для отсутствующих, доступность PyPI и хостов сабмодулей. Ничего не меняет.
+установки для отсутствующих, доступность PyPI и хостов сабмодулей. Перед отчётом загрузчик может подготовить окружение.
 
 Лончер (`__main__`, `_bootstrap`, `_env`, `_uv`, `_sysdeps`, `_diag`, `_console`)
 намеренно написан синтаксисом Python 3.8: он первым встречает СИСТЕМНЫЙ python, который
@@ -91,8 +138,7 @@ pyencase help             # полный список команд
 | `SSL_CERT_FILE`, `HTTPS_PROXY` | стандартные - учитываются при скачивании uv |
 
 Токены в URL (`https://ТОКЕН@хост/...`) маскируются во всём выводе и логе. Проект без
-`uv.lock`/`[tool.uv]` (например `pip install pyencase` для чужого проекта) остаётся на
-прежнем поведении: окружение в нём не трогается, команды идут в текущем python.
+`uv.lock`/`[tool.uv]` использует текущий Python для команд сборки. Исключение — `run`: он подготавливает окружение и для нового проекта.
 
 ### git-сабмодули проекта
 
@@ -100,7 +146,7 @@ pyencase help             # полный список команд
 приводит сабмодули к зафиксированным коммитам, включая прерванные клоны). Остальные
 команды докачивают сабмодули сами, но только если их не хватает (см. выше). Если git`а
 нет - для `sync` из venv доступен запасной путь через
-[dulwich](https://www.dulwich.io/) (чистый Python): `pip install pyencase[nogit]`.
+[dulwich](https://www.dulwich.io/) (чистый Python): `python -m pip install dulwich`.
 
 ### .ui/.qrc всегда свежие
 
@@ -455,5 +501,11 @@ python -m tools.pyencase make_nuitka_onefile
 Готовый каталог `output/portable/` содержит один исполняемый файл и рядом папки из
 `[tool.pyencase.installer].vendor_data_dirs` (например, `vendor_tools`). Копируй весь
 каталог на USB-накопитель; сам файл приложения собран в режиме Nuitka `--onefile`.
+
+## Участие и лицензия / Contributing and license
+
+В [Issues](https://github.com/dimkvin/pyencase/issues) полезны ОС, версии Python и uv, команда, ожидаемый результат и минимальный пример `pyproject.toml`. Перед публикацией проверь лог на секреты. Изменения присылай через pull request с тестом. Код pyencase распространяется по [MIT](LICENSE); зависимости и собранные приложения сохраняют свои лицензии.
+
+*Issues and pull requests are welcome in Russian or English. Redact secrets and include a minimal example. pyencase is [MIT licensed](LICENSE).*
 
 

@@ -270,7 +270,7 @@ def _read_stamp(venv: Path) -> Optional[str]:
         return None
 
 
-def check_venv(root: Path, package_dir: Path) -> Optional[Problem]:
+def check_venv(root: Path, package_dir: Path, *, inexact: bool = False) -> Optional[Problem]:
     reason = env_state(root, package_dir)
     if not reason:
         return None
@@ -302,7 +302,7 @@ def check_venv(root: Path, package_dir: Path) -> Optional[Problem]:
     return Problem(
         key="venv-sync",
         title=f"Готовлю окружение проекта ({reason})",
-        heal=lambda: sync_venv(root, package_dir, uv),
+        heal=lambda: sync_venv(root, package_dir, uv, inexact=inexact),
         heal_note=f"uv sync --all-extras --all-packages ({uv}) - версии берутся из uv.lock, не поднимаются",
     )
 
@@ -341,6 +341,7 @@ def sync_venv(
     native_tls: bool = False,
     offline: bool = False,
     reset: bool = False,
+    inexact: bool = False,
 ) -> bool:
     """Создать/освежить .venv: `uv sync --all-extras --all-packages` - версии строго
     по uv.lock (новая зависимость в pyproject.toml дополнит lock, существующие НЕ
@@ -365,7 +366,7 @@ def sync_venv(
     if native_tls:
         env["UV_NATIVE_TLS"] = "1"
 
-    options = dict(upgrade=upgrade, native_tls=native_tls, offline=offline, reset=reset)
+    options = dict(upgrade=upgrade, native_tls=native_tls, offline=offline, reset=reset, inexact=inexact)
     lock_before = _read_bytes(root / "uv.lock")
     offline_flag = ["--offline"] if offline else []
 
@@ -374,7 +375,9 @@ def sync_venv(
         if result.returncode != 0:
             raise _sync_failure(result.output, root, package_dir, uv, options)
 
-    result = run_tee([uv, "sync", "--all-extras", "--all-packages", *offline_flag], cwd=str(root), env=env)
+    # run не должен удалять установленные вручную пакеты, в том числе сам pyencase.
+    sync_flags = ["--inexact"] if inexact else []
+    result = run_tee([uv, "sync", "--all-extras", "--all-packages", *sync_flags, *offline_flag], cwd=str(root), env=env)
     if result.returncode != 0:
         raise _sync_failure(result.output, root, package_dir, uv, options)
 

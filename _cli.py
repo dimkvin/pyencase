@@ -109,7 +109,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
     usage_note = (
         f"{shell.palette.BIWhite}pyencase [аргумент]\n"
-        "  - если pyencase установлен через pip (pip install pyencase)\n"
+        "  - если pyencase установлен как отдельная команда\n"
         "python3 -m tools.pyencase [аргумент]\n"
         f"  - если подключён сабмодулем внутри проекта (более общий случай){shell.palette.NC}"
     )
@@ -130,6 +130,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", metavar="команда", title="команды")
     deploy_parent = _deploy_confirm_parent()
     target_parent = _target_parent()
+
+    run = subparsers.add_parser("run", help="подготовить окружение и запустить проект из исходников")
+    run.add_argument("--target", default="1", help="номер одной цели, по умолчанию 1")
+    run.add_argument("--no-terminal", action="store_true", help="не открывать терминал при ошибке")
+    run.add_argument("arguments", nargs=argparse.REMAINDER, help="после -- передаются приложению")
 
     subparsers.add_parser(
         "upgrade",
@@ -367,6 +372,23 @@ def _dispatch(argv: list[str]) -> int:
         # один раз на всю команду, не на каждую цель: конвертация общая на проект
 
     match args.command:
+        case "run":
+            from ._run import run_project
+
+            try:
+                targets = resolve_targets(args.target)
+                if len(targets) != 1:
+                    raise ValueError("Для run выбери одну цель через --target N")
+                if _core.proj_conf.get("convert_ui"):
+                    convert_ui()
+                arguments = args.arguments
+                if arguments[:1] == ["--"]:
+                    arguments = arguments[1:]
+                return run_project(targets[0], arguments, terminal=not args.no_terminal)
+            except (ValueError, OSError) as exc:
+                shell.print(str(exc), shell.palette.BIRed, shell.fillers.warning)
+                return 1
+
         case "upgrade":
             return _exit_code(upgrade())
 
