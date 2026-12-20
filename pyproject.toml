@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tui = ["textual>=3,<9", "twine>=6", "keyring>=25", "packaging>=24"]
 nogit = [
     "dulwich",
     # чистый Python git - фолбэк для sync_submodules(), когда системного git нет

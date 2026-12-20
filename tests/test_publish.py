@@ -1,0 +1,132 @@
+import asyncio
+import io
+import json
+import subprocess
+import tarfile
+import zipfile
+
+import pytest
+
+pytest.importorskip("packaging")
+from pyencase import _publish as pub
+
+
+@pytest.fixture
+def release(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="My_Pkg"\nversion="1.2.0"\n')
+    r = pub.Release(tmp_path)
+    monkeypatch.setattr(pub.tempfile, "mkdtemp", lambda **kw: str(tmp_path))
+
+    def build(args, **kw):
+        assert "build" in args
+        with zipfile.ZipFile(tmp_path / "my_pkg-1.2.0-py3-none-any.whl", "w") as archive:
+            archive.writestr("my_pkg/__init__.py", "")
+            archive.writestr("my_pkg.dist-info/licenses/LICENSE", "MIT")
+        with tarfile.open(tmp_path / "my_pkg-1.2.0.tar.gz", "w:gz") as archive:
+            archive.addfile(tarfile.TarInfo("my_pkg-1.2.0/LICENSE"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(r, "command", build)
+        patch.setattr(pub._uv, "find_uv", lambda root: "/fake/uv")
+        r.build()
+    return r
+
+
+def test_missing_uv_respects_offline_and_explicit_path(release, monkeypatch):
+    monkeypatch.setattr(pub._uv, "find_uv", lambda root: None)
+    installs = []
+    monkeypatch.setattr(pub._uv, "install_uv", lambda root: installs.append(root) or str(root / "uv"))
+    monkeypatch.delenv("PYENCASE_UV", raising=False)
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    with pytest.raises(ValueError, match="Автономный"):
+        release.build()
+    monkeypatch.delenv("UV_OFFLINE")
+    monkeypatch.setenv("PYENCASE_UV", "missing")
+    with pytest.raises(ValueError, match="PYENCASE_UV"):
+        release.build()
+    assert not installs
+    monkeypatch.delenv("PYENCASE_UV")
+    assert release.uv() == str(release.root / "uv")
+    assert installs == [release.root]
+
+
+def test_review_and_tamper_detection(release):
+    wheel = release.files[0]
+    assert "my_pkg/__init__.py" in wheel.members
+    assert not wheel.warnings
+    with zipfile.ZipFile(wheel.path, "a") as archive:
+        archive.writestr("config/.env", "private")
+        archive.writestr("../foo", "escape")
+    assert len(pub.inspect_archive(wheel.path).warnings) == 2
+    with pytest.raises(ValueError, match="изменился"):
+        release.check()
+
+
+def test_upload_requires_exact_target_and_does_not_log_secrets(release, monkeypatch):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return subprocess.CompletedProcess(args, 0, stdout="pypi-secret")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setenv("TWINE_REPOSITORY_URL", "https://example.invalid")
+    token = "pypi-secret"
+    phrase = "TestPyPI my-pkg==1.2.0"
+    with pytest.raises(ValueError):
+        release.upload("TestPyPI", phrase, token)
+    release.checked = release.tested = True
+    with pytest.raises(ValueError):
+        release.upload("PyPI", phrase, token)
+    with pytest.raises(ValueError):
+        release.upload("TestPyPI", phrase, "")
+    assert not calls
+    release.upload("TestPyPI", phrase, token)
+    (args, kwargs), = calls
+    assert "https://test.pypi.org/legacy/" in args
+    assert not any(token in str(v) for v in args + release.log)
+    assert kwargs["env"]["TWINE_PASSWORD"] == token
+    assert "TWINE_REPOSITORY_URL" not in kwargs["env"]
+
+
+def test_verify_requires_both_digests(release, monkeypatch):
+    data = {"urls": []}
+    monkeypatch.setattr(pub.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(data).encode()))
+    for file in release.files:
+        with pytest.raises(ValueError):
+            release.lookup("PyPI", verify=True)
+        data["urls"].append({"filename": file.path.name, "digests": {"sha256": file.digest}})
+    assert "SHA-256" in release.lookup("PyPI", verify=True)
+
+
+def test_terminal_navigation_and_token_isolation(release, monkeypatch):
+    pytest.importorskip("textual")
+    pytest.importorskip("keyring")
+    from pyencase._tui import Panel
+
+    async def drive():
+        panel = Panel(release.root)
+        panel.release = release
+        async with panel.run_test(size=(80, 24)) as pilot:
+            await pilot.press("f3", "f8")
+            assert panel.step == 1
+            panel.go(3)
+            await pilot.pause()
+            assert panel.query_one("#file0").display
+            assert panel.query_one("#file1").display
+            panel.go(5)
+            await pilot.pause()
+            assert panel.query_one("#primary").disabled
+            assert panel.query_one("#token").password
+            panel.query_one("#token").value = "pypi-secret"
+            panel.query_one("#confirm").value = "TestPyPI my-pkg==1.2.0"
+            assert panel.index == "TestPyPI"
+            await pilot.click("#index")
+            assert panel.index == "PyPI"
+            assert not panel.query_one("#token").value
+            assert not panel.query_one("#confirm").value
+            assert not panel.query_one("#remember").value
+            await pilot.press("f2")
+            assert not panel.publishing
+
+    asyncio.run(drive())

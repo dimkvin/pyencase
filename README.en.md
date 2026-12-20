@@ -15,14 +15,14 @@ Run commands from the **application project directory**, next to its `pyproject.
 
 ### Standalone command
 
-With Git, Python 3.11+ and pipx:
+With Git and [uv](https://docs.astral.sh/uv/getting-started/installation/), install the tool with its own Python and isolated dependencies:
 
 ```bash
-pipx install git+https://github.com/dimkvin/pyencase.git
+uv tool install --managed-python --python 3.13 git+https://github.com/dimkvin/pyencase.git
 pyencase run
 ```
 
-Alternatively, install into a dedicated tools environment with `python -m pip install git+https://github.com/dimkvin/pyencase.git`.
+If needed, run `uv tool update-shell` and reopen the terminal. For the dashboard, choose the `[tui]` installation below.
 
 ### Git submodule
 
@@ -36,6 +36,28 @@ python3 -m tools.pyencase run
 For an existing checkout, use `git submodule update --init --recursive` instead of `git submodule add`. On Windows use `py -3` where appropriate. The launcher understands Python 3.8+; the command layer requires Python 3.11+ in the project environment. CLI diagnostics are primarily in Russian.
 
 For builds, include `tools/pyencase` in `[tool.uv.workspace].members` so the build tools are installed in the project environment. See [example_pyproject.toml](example_pyproject.toml).
+
+## Terminal dashboard and publishing
+
+Install the optional dependencies into your Python 3.11+ tools environment:
+
+```bash
+uv tool install --managed-python --python 3.13 "pyencase[tui] @ git+https://github.com/dimkvin/pyencase.git"
+pyencase tui
+pyencase publish
+```
+
+For a local pyencase checkout use `uv run --managed-python --isolated --extra tui pyencase publish`. With a submodule in a uv workspace, `python3 -m tools.pyencase upgrade --sync-only` installs all extras. The dashboard runs existing commands. The wizard uses the current directory's `pyproject.toml` and requires static project name and version.
+
+The interface is in Russian. Use arrows and Enter to select a section and Tab to move focus. F2 opens the dashboard, F3 the wizard, F4 the log, F8 the next page and F10 exits. Changing pages never uploads files.
+
+1. Check the name against the selected index. A missing entry does not guarantee availability.
+2. Review public metadata, email addresses and the local README preview.
+3. Build a wheel and source distribution in a fresh temporary folder with `uv build --managed-python`. Build and installation tests require uv-managed Python. Missing uv is downloaded into the user cache. For offline preparation, set `UV_OFFLINE=1` and provide uv, managed Python and cached dependencies. Index queries and Twine uploads are separate network operations. Only build trusted projects.
+4. Expand both archives and check every path. Filename warnings and `twine check --strict` cannot detect every secret.
+5. Test wheel installation, dependencies and console entry point imports in a disposable environment. This executes code.
+6. Select TestPyPI (default) or PyPI. Each requires a separate account and API token. Type the confirmation including index, name and version. Only **Отправить** sends files. Optional system keyring storage is scoped to the index and project.
+7. Verify both SHA-256 digests against the index. Retry verification if necessary. After an interrupted upload, inspect the release before retrying: uploads can partially succeed and files cannot be replaced.
 
 ## Run a module or script
 

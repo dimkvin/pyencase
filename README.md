@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/pyencase.svg" width="112" alt="pyencase"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/dimkvin/pyencase/main/docs/pyencase.svg" width="112" alt="pyencase"></p>
 <h1 align="center">pyencase</h1>
 <p align="center">
   <strong>От первого запуска Python-проекта до установщика</strong><br>
   Run Python projects from source and build native packages for Linux, Windows and macOS.<br>
-  <a href="README.en.md"><strong>English guide</strong></a> ·
-  <a href="example_pyproject.toml">Пример конфигурации / Example</a> ·
+  <a href="https://github.com/dimkvin/pyencase/blob/main/README.en.md"><strong>English guide</strong></a> ·
+  <a href="https://github.com/dimkvin/pyencase/blob/main/example_pyproject.toml">Пример конфигурации / Example</a> ·
   <a href="https://github.com/dimkvin/pyencase/issues">Обратная связь / Issues</a>
 </p>
 
@@ -20,13 +20,13 @@ pyencase проверит Git-подмодули, найдёт или скача
 
 ## Установка / Installation
 
-**Отдельная команда** (Git и Python 3.11+, в изолированном окружении):
+**Отдельная команда** (Git и [uv](https://docs.astral.sh/uv/getting-started/installation/)). uv установит pyencase в отдельное окружение со своим Python, не меняя системные пакеты:
 
 ```bash
-pipx install git+https://github.com/dimkvin/pyencase.git
+uv tool install --managed-python --python 3.13 git+https://github.com/dimkvin/pyencase.git
 ```
 
-Или в активированном окружении инструментов: `python -m pip install git+https://github.com/dimkvin/pyencase.git`.
+Если команда не видна в PATH, выполни `uv tool update-shell` и открой новый терминал. Для панели сразу выбери вариант с `[tui]` ниже.
 
 **Подмодуль проекта** (системный Python от 3.8 для загрузчика):
 
@@ -35,7 +35,37 @@ git submodule add https://github.com/dimkvin/pyencase.git tools/pyencase
 python3 -m tools.pyencase run
 ```
 
-Если подмодуль уже зарегистрирован, вместо `git submodule add` выполни `git submodule update --init --recursive`. В Windows можно использовать `py -3` вместо `python3`. Для сборки добавь `tools/pyencase` в участники `[tool.uv.workspace]`, как в [примере](example_pyproject.toml).
+Если подмодуль уже зарегистрирован, вместо `git submodule add` выполни `git submodule update --init --recursive`. В Windows можно использовать `py -3` вместо `python3`. Для сборки добавь `tools/pyencase` в участники `[tool.uv.workspace]`, как в [примере](https://github.com/dimkvin/pyencase/blob/main/example_pyproject.toml).
+
+## Терминальная панель и публикация / Terminal and publishing
+
+Установи дополнительные зависимости интерфейса в окружение инструментов с Python 3.11+:
+
+```bash
+uv tool install --managed-python --python 3.13 "pyencase[tui] @ git+https://github.com/dimkvin/pyencase.git"
+```
+
+Для разработки самого pyencase из его каталога: `uv run --managed-python --isolated --extra tui pyencase publish`.
+Если pyencase — участник uv workspace, `python3 -m tools.pyencase upgrade --sync-only` устанавливает все extras. Затем доступны `python3 -m tools.pyencase tui` и `python3 -m tools.pyencase publish` из корня проекта.
+
+```bash
+pyencase tui       # панель проекта, запуск и сборка через обычные команды
+pyencase publish   # сразу перейти к мастеру
+```
+
+**Проверь каталог:** мастер выпускает Python-пакет из `pyproject.toml` текущей папки. Нужны статические `project.name` и `project.version`. Для первого знакомства выбери TestPyPI. Просто открыть мастер безопасно: это не отправляет пакет. Запускай сборку и установку только для доверенного кода.
+
+↑↓ и Enter выбирают раздел, Tab переключает элементы, пробел раскрывает архив или меняет флажок. F2 — панель, F3 — мастер, F4 — журнал, F8 — следующий экран, F10 — выход. Переход на следующий экран не выполняет действие за тебя.
+
+1. **Проект.** Проверь имя и версию. «Проверить имя» запрашивает публичный индекс. Даже если имени нет в поиске, оно может быть зарезервировано.
+2. **Метаданные.** Имя и почта автора, ссылки и README будут видны всем. Исправляй их в `pyproject.toml`, затем перезапусти мастер.
+3. **Сборка.** `uv build --managed-python` создаёт wheel и sdist в новой временной папке. Wheel устанавливается напрямую, sdist позволяет пересобрать пакет из исходников. Для сборки и теста мастер использует только Python под управлением uv. Если uv отсутствует, pyencase скачает его в пользовательский кэш. Для работы без сети подготовь uv, его Python и зависимости заранее и задай `UV_OFFLINE=1` (запросы к индексам и отправка через Twine — отдельные сетевые действия).
+4. **Проверка.** Раскрой оба списка и прочитай их. Мастер проверяет имена файлов и наличие лицензии, а `twine check --strict` проверяет описание. Это не проверка содержимого на все возможные секреты.
+5. **Установка.** Временное окружение проверяет установку wheel, зависимости и импорт консольных точек входа. Приложение отдельно проверь вручную.
+6. **Отправка.** [TestPyPI](https://test.pypi.org/) и [PyPI](https://pypi.org/) требуют отдельных аккаунтов и API-токенов. Выбери индекс, введи его токен и напечатай показанную строку с именем и версией. Только кнопка «Отправить» вызывает `twine upload`. Хранение токена в системном хранилище добровольное, отдельно для каждого проекта и индекса.
+7. **Результат.** При успехе мастер сверяет SHA-256 обоих файлов на сайте. Если индекс обновляется, повтори сверку. При ошибке загрузки проверь страницу версии: один файл мог уже попасть в индекс. Заменить опубликованный файл нельзя.
+
+*Install the optional `tui` extra. Run `pyencase tui` for the dashboard or `pyencase publish` for the guided release process. TestPyPI is selected by default. Only the explicit upload button sends files.*
 
 ## Запуск модуля или скрипта / Run from source
 
@@ -523,8 +553,8 @@ python -m tools.pyencase make_nuitka_onefile
 
 ## Участие и лицензия / Contributing and license
 
-В [Issues](https://github.com/dimkvin/pyencase/issues) полезны ОС, версии Python и uv, команда, ожидаемый результат и минимальный пример `pyproject.toml`. Перед публикацией проверь лог на секреты. Изменения присылай через pull request с тестом. Код pyencase распространяется по [MIT](LICENSE); зависимости и собранные приложения сохраняют свои лицензии.
+В [Issues](https://github.com/dimkvin/pyencase/issues) полезны ОС, версии Python и uv, команда, ожидаемый результат и минимальный пример `pyproject.toml`. Перед публикацией проверь лог на секреты. Изменения присылай через pull request с тестом. Код pyencase распространяется по [MIT](https://github.com/dimkvin/pyencase/blob/main/LICENSE); зависимости и собранные приложения сохраняют свои лицензии.
 
-*Issues and pull requests are welcome in Russian or English. Redact secrets and include a minimal example. pyencase is [MIT licensed](LICENSE).*
+*Issues and pull requests are welcome in Russian or English. Redact secrets and include a minimal example. pyencase is [MIT licensed](https://github.com/dimkvin/pyencase/blob/main/LICENSE).*
 
 

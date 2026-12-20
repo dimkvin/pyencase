@@ -136,6 +136,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     run.add_argument("arguments", nargs=argparse.REMAINDER, help="после -- передаются приложению")
 
     _venv.add_commands(subparsers)
+    subparsers.add_parser("tui", help="панель проекта в терминале (pyencase[tui])")
+    subparsers.add_parser("publish", help="пошаговая публикация на TestPyPI или PyPI (pyencase[tui])")
     subparsers.add_parser(
         "sync",
         help="обновить или докачать подмодули проекта через системный Git",
@@ -323,6 +325,15 @@ def _dispatch(argv: list[str]) -> int:
         # без аргументов - справка, а не угадывание действия
         parser.print_help()
         return 0
+
+    if args.command in {"tui", "publish"}:
+        try:
+            from ._tui import launch
+        except ModuleNotFoundError as exc:
+            shell.print(f"Не найден {exc.name}. Установи pyencase[tui] или выполни "
+                        "python3 -m tools.pyencase upgrade --sync-only и запусти .venv/bin/pyencase.")
+            return 1
+        return launch(Path.cwd(), publish=args.command == "publish")
 
     _core.proj_conf = proj_conf_init()
     # Читаем toml с параметрами проекта (в стандартной библиотеке, ставить нечего).

@@ -61,6 +61,8 @@ COMMAND_LEVELS = {
     "sync": LEVEL_SUBMODULES,
     "upgrade": LEVEL_ENV,
     "uv-path": LEVEL_NONE,
+    "tui": LEVEL_NONE,
+    "publish": LEVEL_NONE,
     "run": LEVEL_ENV,
     "make": LEVEL_ENV,
     "build": LEVEL_ENV,
@@ -175,6 +177,13 @@ def _one_pass(package: str, args: List[str]) -> int:
     EXIT_RESTART - что-то починили, надо начинать сначала; иначе - код команды/ошибки"""
 
     command = first_command(args)
+    if command in ("tui", "publish") and not _inside(_env.venv_dir(Path.cwd())):
+        # Подмодуль может запускаться системным Python, а extra tui установлен в .venv.
+        # Сам просмотр проекта не должен синхронизировать зависимости или Git.
+        if package.startswith("tools.") and (Path.cwd() / "tools" / "pyencase").resolve() == Path(__file__).resolve().parent:
+            python = _env.venv_python(_env.venv_dir(Path.cwd()))
+            if python.is_file():
+                return subprocess.run([str(python), "-m", package, *args]).returncode
     if args and args[0] in ("upgrade", "uv-path"):
         # Само обновление и есть подготовка окружения. Нельзя предварительно
         # синхронизировать .venv, скачивать uv или требовать Git.
