@@ -102,7 +102,7 @@ def convert_ui():
 
     file_dict: str | dict[str, str] | None = _core.proj_conf.get("convert_ui")
     # .get(), не [] - у проекта [tool.pyencase.convert_ui] необязателен (см.
-    # example_pyproject.toml), а upgrade() теперь зовёт convert_ui() всегда
+    # example_pyproject.toml).
 
     if type(file_dict) is not dict:
         shell.print(

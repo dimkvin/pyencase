@@ -432,7 +432,7 @@ def _sync_failure(output: str, root: Path, package_dir: Path, uv: str, options: 
             title="Нет связи с сервером пакетов - пробую поставить только из локального кэша uv (--offline)",
             heal=retry(offline=True),
         )
-    elif "build_failed" in tags:
+    elif "build_failed" in tags and not options["offline"]:
         follow_up = Problem(
             key="sysdeps-for-sync",
             title="Пакет пришлось собирать из исходников, а компилятора/заголовков Python нет",

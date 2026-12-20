@@ -23,7 +23,7 @@ from pyencase._console import EXIT_RESTART
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
-LAUNCHER_MODULES = ["_console", "_diag", "_sysdeps", "_uv", "_env", "_bootstrap"]
+LAUNCHER_MODULES = ["_console", "_diag", "_sysdeps", "_uv", "_env", "_bootstrap", "_venv"]
 "всё, что работает ДО окружения проекта, на СИСТЕМНОМ (возможно старом) python"
 
 
@@ -210,6 +210,42 @@ def run_pyencase(root: Path, *args: str, **env) -> subprocess.CompletedProcess:
         encoding="utf-8",
         timeout=180,
     )
+
+
+@needs_uv
+@pytest.mark.parametrize("options", [[], ["--sync-only"]])
+def test_upgrade_without_git_or_network_uses_supplied_uv(mini_project, options):
+    (mini_project / ".gitmodules").write_text(
+        '[submodule "missing"]\npath = missing\nurl = https://example.invalid/missing\n', encoding="utf-8"
+    )
+    result = run_pyencase(
+        mini_project, "upgrade", "--uv", REAL_UV, "--offline", *options,
+        PATH="", PYENCASE_UV="/invalid/default", UV_PYTHON=sys.executable,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (mini_project / ".venv" / _env.STAMP_NAME).is_file()
+    assert not (mini_project / "missing").exists()
+    assert ("uv lock --upgrade" in result.stdout) == (not options)
+
+
+@needs_uv
+def test_uv_path_does_not_prepare_project(mini_project):
+    result = run_pyencase(mini_project, "uv-path")
+    assert result.returncode == 0
+    assert Path(result.stdout.strip()).samefile(REAL_UV)
+    assert not (mini_project / ".venv").exists()
+    assert not (mini_project / "output").exists()
+
+
+def test_upgrade_offline_does_not_download_uv(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(MINI_PYPROJECT, encoding="utf-8")
+    monkeypatch.delenv("PYENCASE_UV", raising=False)
+    monkeypatch.setattr(_uv, "find_uv", lambda root: None)
+    monkeypatch.setattr(_uv, "install_uv", lambda root: pytest.fail("unexpected download"))
+    monkeypatch.setattr(_env, "check_submodules", lambda root: pytest.fail("unexpected git check"))
+    assert _bootstrap.main("pyencase", ["upgrade", "--offline"]) == 1
+    assert _bootstrap.main("pyencase", ["upgrade", "--uv", "missing"]) == 1
 
 
 @needs_uv

@@ -60,6 +60,19 @@ On a nonzero application exit, the launcher shows the exit code and the tail of 
 
 ## Environments and troubleshooting
 
+To prepare **only the Python environment**, without fetching Git submodules, generating Qt files or starting the app:
+
+```bash
+pyencase upgrade --sync-only
+pyencase upgrade                       # also run uv lock --upgrade
+pyencase uv-path                       # print the executable path without downloading
+python3 -m tools.pyencase upgrade --sync-only --offline --uv /media/usb/uv
+```
+
+Use `--uv "E:\tools\uv.exe"` on Windows or set `PYENCASE_UV` for all commands. Bring a trusted binary for your platform. Offline mode prevents the launcher from downloading uv and passes `--offline` to uv. You still need a compatible Python and cached packages or a local package source. See [uv caching](https://docs.astral.sh/uv/concepts/cache/).
+
+`--sync-only` skips dependency upgrades, but uv can create or refresh a missing or stale lockfile. Sync covers all workspace packages and extras and may remove unrelated packages from `.venv`. Any submodule explicitly required as a local dependency or workspace member must be present. Git dependencies declared by the project may require Git.
+
 `run` creates `uv.lock` if needed. It uses `uv sync --all-extras --all-packages --inexact` to preserve extra installed packages. A stamp tracks project metadata, the lockfile and pyencase metadata. Subsequent runs reuse a current environment. Other project commands use the current interpreter in projects with neither `uv.lock` nor `[tool.uv]`.
 
 The launcher retries after repairs, with a six-round limit. It can retry TLS with system certificates or use cached packages when offline. Build preflight checks compilers and platform tools before compilation. System package installation requires confirmation. `doctor` reports readiness after environment preparation. Review `output/pyencase.log` and remove sensitive information before sharing.

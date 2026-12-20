@@ -21,7 +21,7 @@ import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
-from . import _bootstrap, _core
+from . import _bootstrap, _core, _venv
 from ._codeform import OUTPUT_FILE, pack_code, patch_feedback, unpack_code
 from ._compile import pack_from_nuitka, pack_from_nuitka_onefile, pack_from_pyinstaller
 from ._console import EXIT_RESTART, RestartRequested
@@ -36,7 +36,6 @@ from ._installer import copy_package_to, deploy_dist_dir, install_package
 from ._preflight import preflight, run_doctor
 from ._submodules import sync_submodules
 from ._ui import convert_ui, run_designer
-from ._venv import upgrade
 from ._vsix import VSIX_PLATFORMS, vsix_url
 
 BUILDS_FROM_SOURCES = {
@@ -136,15 +135,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-terminal", action="store_true", help="не открывать терминал при ошибке")
     run.add_argument("arguments", nargs=argparse.REMAINDER, help="после -- передаются приложению")
 
-    subparsers.add_parser(
-        "upgrade",
-        help="поднять зависимости проекта (и pyencase) до НОВЕЙШИХ версий: uv lock --upgrade + "
-        "uv sync. Единственная команда, что двигает версии - остальные ставят строго по uv.lock",
-    )
+    _venv.add_commands(subparsers)
     subparsers.add_parser(
         "sync",
-        help="обновить/докачать git-сабмодули проекта (git, либо dulwich, если git "
-        "не установлен - см. pip install pyencase[nogit])",
+        help="обновить или докачать подмодули проекта через системный Git",
     )
     subparsers.add_parser(
         "make",
@@ -389,8 +383,8 @@ def _dispatch(argv: list[str]) -> int:
                 shell.print(str(exc), shell.palette.BIRed, shell.fillers.warning)
                 return 1
 
-        case "upgrade":
-            return _exit_code(upgrade())
+        case "upgrade" | "uv-path":
+            return _venv.execute(args)
 
         case "sync":
             return _exit_code(sync_submodules())

@@ -87,10 +87,10 @@ def _version_key(text: str) -> Tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", text)[:4])
 
 
-def _cached_uvs() -> List[Path]:
+def _cached_uvs(root: Optional[Path] = None) -> List[Path]:
     "скачанные нами ранее uv в кэше, самые новые версии первыми"
 
-    root = cache_root()
+    root = root or cache_root()
     if not root.is_dir():
         return []
 
@@ -116,6 +116,8 @@ def find_uv(project_root: Optional[Path] = None) -> Optional[str]:
     candidates += [str(path) for path in _cached_uvs()]
 
     if project_root is not None:
+        # install_uv использует этот каталог, если пользовательский кэш недоступен.
+        candidates += [str(path) for path in _cached_uvs(project_root / "output" / ".pyencase" / "uv")]
         venv_bin = project_root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
         candidates.append(str(venv_bin / _exe_name()))
 

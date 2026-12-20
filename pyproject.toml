@@ -61,7 +61,7 @@ ignore = ["E501"]
 # лончер (см. per-file-target-version ниже) оставляет typing.List/Optional: с
 # `from __future__ import annotations` новый синтаксис аннотаций формально работает и
 # на 3.8, но лончер встречает любой старый системный python - не рискуем ради стиля
-"{__main__,_bootstrap,_env,_uv,_sysdeps,_diag,_console}.py" = ["UP"]
+"{__main__,_bootstrap,_env,_uv,_sysdeps,_diag,_console,_venv}.py" = ["UP"]
 
 [tool.ruff.per-file-target-version]
 # лончер встречает СИСТЕМНЫЙ python старше 3.11 и обязан оставаться синтаксисом
@@ -69,6 +69,7 @@ ignore = ["E501"]
 "__main__.py" = "py38"
 "_bootstrap.py" = "py38"
 "_env.py" = "py38"
+"_venv.py" = "py38"
 "_uv.py" = "py38"
 "_sysdeps.py" = "py38"
 "_diag.py" = "py38"

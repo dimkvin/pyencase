@@ -77,11 +77,33 @@ pyencase help             # полный список команд
 Если подключён git-сабмодулем внутри проекта (в `tools/pyencase`) - то же самое через
 `python -m tools.pyencase <команда>`.
 
+## Только окружение / Environment only
+
+`upgrade` не проверяет `.gitmodules`, не запускает `git submodule update`, не генерирует Qt-файлы и не стартует приложение. Для работы нужен `pyproject.toml`. Если сам pyencase подключён как подмодуль, его файлы уже должны быть на компьютере.
+
+```bash
+pyencase upgrade --sync-only          # создать или освежить .venv без повышения версий
+pyencase upgrade                      # uv lock --upgrade, затем uv sync
+pyencase uv-path                      # где лежит рабочий uv, без скачивания
+python3 -m tools.pyencase upgrade --sync-only --offline --uv /media/usb/uv
+```
+
+Для Windows в PowerShell:
+
+```powershell
+py -3 -m tools.pyencase upgrade --sync-only --offline --uv "E:\tools\uv.exe"
+```
+
+`--uv` выбирает исполняемый файл на один запуск. Для всех команд есть переменная `PYENCASE_UV`. Используй доверенный бинарник под нужную ОС и архитектуру. Без `--offline` локальный `uv` может скачивать зависимости. С `--offline` pyencase не скачивает `uv` и передаёт `--offline` командам uv. Понадобятся подходящий Python и пакеты в кэше uv или локальном источнике. Сам `uv` не содержит пакетов проекта. Для переноса кэша см. [руководство uv](https://docs.astral.sh/uv/concepts/cache/).
+
+`--sync-only` не вызывает `uv lock --upgrade`, но uv может создать или актуализировать `uv.lock`, если изменился проект. Синхронизация учитывает весь workspace и extras; посторонние пакеты в `.venv` могут быть удалены. Если отсутствующий подмодуль сам указан как зависимость или участник workspace, подготовь его файлы заранее. Для Git-зависимостей самого проекта uv может потребоваться Git.
+
+*Use `upgrade --sync-only` to prepare the environment without updating submodules or upgrading dependencies. `uv-path` prints the executable path. Supply a local binary with `--uv`; add `--offline` to use local packages only.*
+
 ### Свежий клон -> одна команда
 
-Любая команда, которой нужен проект (`run`, `make`, `build`, `installer`, `convert_ui`,
-`upgrade`, `designer`, `doctor`), сначала приводит машину в порядок и лишь потом
-выполняется (модуль `_bootstrap`):
+Перед выполнением `run`, `make`, `build`, `installer`, `convert_ui`,
+`designer` и `doctor` загрузчик `_bootstrap` проверяет окружение:
 
 1. **git-сабмодули** из `.gitmodules` на месте? Нет - `git submodule update --init
    --recursive` (не установлен git - предложит поставить).
@@ -143,14 +165,11 @@ pyencase help             # полный список команд
 ### git-сабмодули проекта
 
 `pyencase sync` - `git submodule update --init --recursive` (докачивает недостающее и
-приводит сабмодули к зафиксированным коммитам, включая прерванные клоны). Остальные
-команды докачивают сабмодули сами, но только если их не хватает (см. выше). Если git`а
-нет - для `sync` из venv доступен запасной путь через
-[dulwich](https://www.dulwich.io/) (чистый Python): `python -m pip install dulwich`.
+приводит сабмодули к зафиксированным коммитам, включая прерванные клоны). Загрузчик для `sync` использует системный Git. `upgrade` пропускает этот шаг полностью.
 
 ### .ui/.qrc всегда свежие
 
-`make`/`build`/`make_nuitka_debug`/`make_pyinstaller*`/`upgrade` сами зовут и
+`make`/`build`/`make_nuitka_debug`/`make_pyinstaller*`/`run` сами зовут и
 `convert_ui`; сама `convert_ui` теперь проверяет код возврата `pyside6-uic/rcc` - раньше
 упавший или не найденный инструмент молча оставлял устаревший `ui_*.py`, а собранное
 приложение падало на старте с `AttributeError`. У проекта без

@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import _env, _sysdeps
+from . import _env, _sysdeps, _venv
 from ._console import EXIT_RESTART, shell
 from ._diag import STATE_ENV, HealFailed, Problem, handle_problem, new_state_file, report_problem
 
@@ -60,6 +60,7 @@ COMMAND_LEVELS = {
     "vsix": LEVEL_NONE,
     "sync": LEVEL_SUBMODULES,
     "upgrade": LEVEL_ENV,
+    "uv-path": LEVEL_NONE,
     "run": LEVEL_ENV,
     "make": LEVEL_ENV,
     "build": LEVEL_ENV,
@@ -174,6 +175,10 @@ def _one_pass(package: str, args: List[str]) -> int:
     EXIT_RESTART - что-то починили, надо начинать сначала; иначе - код команды/ошибки"""
 
     command = first_command(args)
+    if args and args[0] in ("upgrade", "uv-path"):
+        # Само обновление и есть подготовка окружения. Нельзя предварительно
+        # синхронизировать .venv, скачивать uv или требовать Git.
+        return _venv.dispatch(args)
     if args in (["run", "--help"], ["run", "-h"]):
         return _run_cli(args)
     level = COMMAND_LEVELS.get(command or "", LEVEL_NONE)
