@@ -73,6 +73,13 @@ class Panel(App):
     #menu > .option-list--option { padding: 0 1; }
     #menu > .option-list--option-highlighted { background: #2464be; color: white; text-style: bold; }
     #pane { padding: 0 2; }
+    #pane:focus {
+        padding: 0 2 0 1;
+        border-left: heavy #ffcd55;
+        background: #102441;
+    }
+    #pane:focus #title { background: #ffcd55; color: #090f20; }
+    #pane:focus #explain { color: #d3e6ff; }
     #title { color: #ffcd55; text-style: bold; }
     #explain { color: #a9bedb; margin: 1 0; }
     #details { color: #e1ecff; }
@@ -81,14 +88,19 @@ class Panel(App):
     #status.error { color: #ffa4af; }
     #actions { height: 3; background: #112040; align: right middle; }
     Button { min-width: 10; margin-right: 1; background: #203861; color: #deedff; }
-    Button:focus { background: #306dcc; text-style: bold; }
+    Button:focus, #primary:focus, #index:focus, #load:focus, #remember:focus,
+    CollapsibleTitle:focus { background: #ffcd55; color: #090f20; text-style: bold underline; }
     #primary { background: #006d79; color: white; }
     #primary.danger { background: #b43152; }
-    #primary:focus { background: #2867cc; }
+    #primary.danger:focus { background: #ff91a8; color: #210813; }
     #stars { color: #f9cd68; text-align: center; height: 1; }
     Input, Checkbox { width: 100%; }
     #index, #load, #remember, #token, #confirm { height: 1; border: none; margin: 0; padding: 0 1; }
-    #token:focus, #confirm:focus { background: #22427b; }
+    #token:focus, #confirm:focus {
+        background: #22427b;
+        border-left: heavy #ffcd55;
+        padding: 0 1 0 0;
+    }
     #phrase { color: #ffcd55; }
     Footer { background: #0e162a; }
     """

@@ -108,6 +108,17 @@ def test_terminal_navigation_and_token_isolation(release, monkeypatch):
         panel = Panel(release.root)
         panel.release = release
         async with panel.run_test(size=(80, 24)) as pilot:
+            pane = panel.query_one("#pane")
+            title = panel.query_one("#title")
+            normal = title.styles.background
+            width = pane.content_size.width
+            await pilot.press("tab")
+            assert panel.focused is pane
+            assert pane.styles.border_left[0] == "heavy"
+            assert title.styles.background != normal
+            assert pane.content_size.width == width
+            await pilot.press("shift+tab")
+            assert title.styles.background == normal
             await pilot.press("f3", "f8")
             assert panel.step == 1
             panel.go(3)
