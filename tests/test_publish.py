@@ -11,6 +11,37 @@ pytest.importorskip("packaging")
 from pyencase import _publish as pub
 
 
+def test_workspace_inventory(tmp_path, monkeypatch):
+    from pyencase._packages import inventory
+
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
+    member = tmp_path / "tools/my pkg"
+    member.mkdir(parents=True)
+    (tmp_path / "uv.lock").write_text("""
+[manifest]
+members = ["my-pkg"]
+[[package]]
+name = "my-pkg"
+version = "1"
+source = { editable = "tools/my pkg" }
+[[package]]
+name = "example"
+version = "2"
+source = { registry = "https://pypi.org/simple" }
+""")
+    assert "ещё не создано" in inventory(member)
+    for name, version in (("my_pkg", "1"), ("example", "2"), ("other", "3")):
+        info = tmp_path / ".venv/Lib/site-packages" / f"{name}-{version}.dist-info"
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
+        if name == "my_pkg":
+            (info / "direct_url.json").write_text(json.dumps({
+                "url": member.as_uri(), "dir_info": {"editable": True}}))
+    result = inventory(member)
+    assert "WORKSPACE EDITABLE" in result and str(member.resolve()) in result
+    assert result.count("PyPI*") == 1 and "Пакетов: 3" in result
+
+
 @pytest.fixture
 def release(tmp_path, monkeypatch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname="My_Pkg"\nversion="1.2.0"\n')

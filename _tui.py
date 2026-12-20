@@ -16,6 +16,7 @@ from textual.widgets import Button, Checkbox, Collapsible, Footer, Input, Option
 from . import __version__, _uv
 from ._bootstrap import READY_ENV
 from ._diag import STATE_ENV
+from ._packages import inventory
 from ._publish import INDEXES, Release
 
 HOME = {
@@ -252,6 +253,8 @@ class Panel(App):
             cmd, explanation = HOME[title]
             if cmd:
                 details = f"❯ pyencase {cmd}"
+                if cmd == "upgrade --sync-only":
+                    details += "\n\n" + inventory(self.root)
                 primary = "Открыть" if cmd == "publish" else "Выполнить"
             else:
                 details = (f"{self.root}\n\nPython   {sys.version.split()[0]}\nuv       {_uv.find_uv(self.root) or 'не найден'}"
@@ -330,6 +333,8 @@ class Panel(App):
             input("\nEnter — вернуться к панели")
         line = f"pyencase {command} → {result.returncode}"
         self.history.append(line)
+        if command == "upgrade --sync-only":
+            self.go(self.step)
         self.message(line, result.returncode != 0)
 
     async def on_button_pressed(self, event: Button.Pressed):
