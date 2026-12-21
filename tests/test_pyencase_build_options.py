@@ -487,6 +487,33 @@ def test_qt_translations_go_into_the_build_where_qt_looks_for_them(conf):
     assert dest == "PySide6/Qt/translations/qtbase_ru.qm"
 
 
+def test_windows_pyside6_build_includes_system_icu_forwarder(conf, monkeypatch, tmp_path):
+    """PySide6 6.12 Qt6Core.dll импортирует системный icuuc.dll, которого нет в wheel и WinPE."""
+
+    system32 = tmp_path / "System32"
+    system32.mkdir()
+    (system32 / "icuuc.dll").write_bytes(b"icu")
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
+
+    args = _compile.windows_pyside6_runtime_files()
+    assert len(args) == 1
+    source, dest = args[0].removeprefix("--include-data-files=").split("=")
+    assert Path(source) == system32 / "icuuc.dll"
+    assert dest == "icuuc.dll"
+
+    conf["dependencies"] = ["requests"]
+    assert _compile.windows_pyside6_runtime_files() == []
+
+    conf["dependencies"] = ["PySide6>=6.8"]
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.LinuxPlatform())
+    assert _compile.windows_pyside6_runtime_files() == []
+
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
+    (system32 / "icuuc.dll").unlink()
+    assert _compile.windows_pyside6_runtime_files() == []
+
+
 ######################## ======================== свежая сборка ======================== ########################
 
 

@@ -8,6 +8,7 @@ example_pyproject.toml), чем сборка на разных ОС отлича
 
 import hashlib
 import importlib.util
+import os
 import re
 import shutil
 import sys
@@ -152,6 +153,33 @@ def qt_translation_files() -> list[str]:
             )
             continue
         args.append(f"--include-data-files={source}={QT_TRANSLATIONS_DEST}/{source.name}")
+    return args
+
+
+def windows_pyside6_runtime_files() -> list[str]:
+    """Windows system DLLs, которые нужны PySide6, но не входят в его wheel.
+
+    Начиная с PySide6 6.12 Qt6Core.dll жёстко импортирует icuuc.dll — системный
+    форвардер Windows на icu.dll. В обычной Windows он есть в System32, а в
+    WinPE отсутствует, поэтому Qt не загружается ни из исходников, ни из
+    onefile-сборки. Кладём его в корень сборки (рядом с EXE/временным каталогом
+    onefile), откуда Windows его и находит."""
+
+    if current_platform().name != "windows" or "pyside6" not in nuitka_plugins():
+        return []
+
+    system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    args = []
+    for name in ("icuuc.dll",):
+        source = system32 / name
+        if source.is_file():
+            args.append(f"--include-data-files={source}={name}")
+        else:
+            shell.print(
+                f"системная DLL {name} для PySide6 не найдена в {system32} — в сборку не попадёт",
+                shell.palette.BIYellow,
+                shell.fillers.warning,
+            )
     return args
 
 
@@ -373,6 +401,7 @@ def pack_from_nuitka_onefile() -> bool:
     if plugins:
         compile_args.append(f"--enable-plugins={','.join(plugins)}")
     compile_args.extend(qt_translation_files())
+    compile_args.extend(windows_pyside6_runtime_files())
     for module_name in nuitka.get("nofollow_import_to") or []:
         compile_args.append(f"--nofollow-import-to={module_name}")
 
@@ -457,6 +486,7 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
         compile_args.append(f"--enable-plugins={','.join(plugins)}")
 
     compile_args.extend(qt_translation_files())
+    compile_args.extend(windows_pyside6_runtime_files())
 
     for module_name in nuitka.get("nofollow_import_to") or []:
         compile_args.append(f"--nofollow-import-to={module_name}")
