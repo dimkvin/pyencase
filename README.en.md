@@ -45,7 +45,9 @@ Open **Git Sync → Открыть** in `pyencase tui`. Use trusted local reposi
 
 Click both ends of an inclusive linear range on the left and a base on the right, or use arrows and Enter. Merge and empty commits are unsupported. Choose an unused branch name. **Проба** runs `git format-patch` and `git am` in a temporary clone. Review hashes and author addresses. Signatures are not copied. **Создать ветку** creates only the previewed local branch without switching or pushing.
 
-The chain follows your pointer or arrow keys on the right. `┄▷` previews a base; click or press Enter to pin it (`─▶`). Matching patches can leave different trees. If only one submodule pointer differs from the first patch's parent and that patch changes it, **Проба с мостом** offers an extra commit to align the pointer before replaying the series. Ensure the referenced submodule commit is available to collaborators before publishing.
+**Ветки ▾** lists local and previously fetched remote branches for each directory. Filter by part of the name and press Enter, or click a branch. Tags and hashes can still be typed. The two bottom pickers list local destination branches only.
+
+The chain rises above the base alongside the existing history. Move the pointer or use arrow keys to preview (`○`); click or press Enter to pin it (`●`). Matching patches can leave different trees. If only one submodule pointer differs from the first patch's parent and that patch changes it, **Проба с мостом** offers an extra commit to align the pointer before replaying the series. Ensure the referenced submodule commit is available to collaborators before publishing.
 
 Optional email profiles are sections of `~/.config/pyencase/emails.toml`, e.g. `[public]` followed by `"developer@work.example" = "developer@public.example"`. Enter `public` to map exact author addresses. Messages are unchanged. The bottom controls rename or swap inactive destination branches; press twice to confirm. Swaps involve three renames and should not be interrupted.
 

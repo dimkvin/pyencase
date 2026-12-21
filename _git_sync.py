@@ -29,6 +29,23 @@ def text(repo, *args):
     return git(repo, *args).decode(errors="replace").rstrip("\n")
 
 
+def branches(repo, *, local_only=False):
+    """List local and already fetched remote branches without contacting a remote."""
+    namespaces = ["refs/heads"] if local_only else ["refs/heads", "refs/remotes"]
+    lines = text(repo, "for-each-ref", "--sort=refname", "--sort=-HEAD",
+                 "--format=%(HEAD)%09%(refname)%09%(symref)", *namespaces)
+    choices = []
+    for line in lines.splitlines():
+        head, ref, symbolic = line.split("\t")
+        if symbolic:
+            continue
+        remote = ref.startswith("refs/remotes/")
+        name = ref.split("/", 2)[2]
+        kind = "удалённая" if remote else "текущая" if head == "*" else "локальная"
+        choices.append((ref if remote else name, f"{'●' if head == '*' else ' '} {name}  ·  {kind}"))
+    return choices
+
+
 @dataclass(frozen=True)
 class Commit:
     oid: str

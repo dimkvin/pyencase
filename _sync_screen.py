@@ -7,13 +7,78 @@ from rich.text import Text
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets.option_list import Option
 
-from ._git_sync import LinkMismatch, Preview, history, rename
+from ._git_sync import LinkMismatch, Preview, branches, history, rename
+
+
+class BranchPicker(ModalScreen):
+    BINDINGS = [("escape", "cancel", "Назад")]
+
+    def __init__(self, path, choices, current):
+        super().__init__()
+        self.path = path
+        self.choices = choices
+        self.current = current
+        self.matches = []
+
+    def compose(self):
+        with Vertical(id="picker"):
+            yield Static(f"Ветки · {self.path}", markup=False)
+            yield Input(placeholder="Поиск по части имени…", id="filter")
+            yield OptionList(id="choices", markup=False)
+            yield Button("Отмена (Esc)", id="cancel")
+
+    def on_mount(self):
+        self.filter_choices("")
+        self.query_one(Input).focus()
+
+    def filter_choices(self, value):
+        self.matches = [(ref, label) for ref, label in self.choices if value.casefold() in ref.casefold()]
+        options = self.query_one(OptionList)
+        options.clear_options()
+        if self.matches:
+            options.add_options([label for _, label in self.matches])
+            options.highlighted = next((i for i, (ref, _) in enumerate(self.matches)
+                                        if ref == self.current), 0)
+        else:
+            options.add_option(Option("Нет совпадений", disabled=True))
+
+    def on_input_changed(self, event):
+        self.filter_choices(event.value)
+
+    def on_key(self, event):
+        if isinstance(self.focused, Input) and event.key in ("up", "down"):
+            event.stop()
+            options = self.query_one(OptionList)
+            if event.key == "up":
+                options.action_cursor_up()
+            else:
+                options.action_cursor_down()
+
+    def on_input_submitted(self):
+        index = self.query_one(OptionList).highlighted
+        if self.matches and index is not None:
+            self.dismiss(self.matches[index][0])
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(self.matches[event.option_index][0])
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+    def on_button_pressed(self, event):
+        event.stop()
+        self.action_cancel()
 
 
 class Destination(OptionList):
+    # Reserve room above the tip without moving the rows as the mouse travels.
+    SKY = 2
+
     def on_mouse_move(self, event):
-        self.screen.follow(event.style.meta.get("option"))
+        row = event.style.meta.get("option")
+        self.screen.follow(row - self.SKY if row is not None and row >= self.SKY else None)
 
     def on_leave(self):
         self.screen.follow(None)
@@ -25,6 +90,12 @@ class Destination(OptionList):
 class SyncScreen(ModalScreen):
     BINDINGS = [("escape", "close", "Назад"), ("f6", "app.change_theme", "Тема")]
     PANEL_CSS = """
+    BranchPicker { align: center middle; background: $background 65%; }
+    BranchPicker #picker { width: 90%; max-width: 100; height: 85%; border: round $accent;
+                           background: $surface; padding: 0 1; }
+    BranchPicker Static { height: 1; color: $text-accent; }
+    BranchPicker OptionList { height: 1fr; }
+    BranchPicker Button { height: 1; border: none; }
     SyncScreen { background: $background; color: $text; }
     SyncScreen Horizontal { height: auto; }
     SyncScreen #graphs { height: 1fr; }
@@ -61,7 +132,9 @@ class SyncScreen(ModalScreen):
                 with Vertical():
                     yield Static(f" {label}  ·  каталог и ветка / хеш")
                     yield Input(str(self.root), id=side)
-                    yield Input("HEAD", id=side+"ref")
+                    with Horizontal():
+                        yield Input("HEAD", id=side+"ref")
+                        yield Button("Ветки ▾", id="pick-"+side+"ref")
                     yield (Destination if side == "dst" else OptionList)(id=side+"log", markup=False)
         yield Static(" ≈ одинаковый патч   ● выбранный коммит   ◆ merge", id="train", markup=False)
         with Horizontal():
@@ -76,7 +149,9 @@ class SyncScreen(ModalScreen):
         yield Static(" Ветки справа · отдельно от переноса · второе нажатие подтверждает")
         with Horizontal():
             yield Input(placeholder="Ветка A", id="old")
+            yield Button("A ▾", id="pick-old")
             yield Input(placeholder="Ветка Б", id="new")
+            yield Button("Б ▾", id="pick-new")
             yield Button("A → Б", id="move")
             yield Button("A ⇄ Б", id="swap")
             yield Button("Назад", id="leave")
@@ -121,39 +196,52 @@ class SyncScreen(ModalScreen):
         if self.busy or not self.loaded or self.hover == index:
             return
         previous, self.hover = self.hover, index
-        self.draw({previous, index, self.base})
+        self.draw({self.base if i is None else i for i in (previous, index)})
 
     def on_option_list_option_highlighted(self, event):
         if event.option_list.id == "dstlog" and event.option_list.has_focus:
-            self.follow(event.option_index)
+            self.follow(event.option_index - Destination.SKY)
 
     def draw(self, update=None):
         lo, hi = sorted((self.start, self.end))
         count = hi-lo+1
-        train = "─".join("●" for _ in range(min(count, 6)))
-        if count > 6:
-            train += f"…×{count}"
         cursor = self.base if self.hover is None else self.hover
         for side, rows, other in (("src", self.left, self.right), ("dst", self.right, self.left)):
             if update and side == "src":
                 continue
             graph = self.query_one("#"+side+"log", OptionList)
             patches = {r.patch for r in other if r.patch}
-            for i, c in enumerate(rows):
-                if update and i not in update:
+            offset = Destination.SKY if side == "dst" else 0
+            for i in range(-offset, len(rows)):
+                if update and not any(anchor-count <= i <= anchor for anchor in update):
                     continue
+                distance = cursor - i
+                balloon = side == "dst" and 0 < distance <= count
+                node = "●" if cursor == self.base else "○"
+                if i < 0:
+                    sky = f"  {node}" if balloon else " "
+                    if balloon and i == -offset and count > distance:
+                        sky += f" ↑ ещё {count-distance}"
+                    if i + offset >= graph.option_count:
+                        graph.add_option(Option(sky, disabled=True))
+                    else:
+                        graph.replace_option_prompt_at_index(i+offset, sky)
+                    continue
+                c = rows[i]
                 selected = lo <= i <= hi if side == "src" else i == self.base
                 mark = "◆" if c.merge else "●" if selected else "│"
                 floating = side == "dst" and i == cursor
                 if floating:
-                    mark = train + ("─▶" if selected else "┄▷")
+                    mark = "●─╯" if selected else "◇┄╯"
+                elif side == "dst":
+                    mark += " " + (node if balloon else " ")
                 twin = c.patch in patches
                 label = Text(f"{mark} {'≈' if twin else ' '} {c.oid[:8]} {c.title}",
                              style="bold underline" if floating else "bold" if selected else "italic" if twin else "",
                              no_wrap=True, overflow="ellipsis")
                 label.truncate(max(18, graph.content_size.width - 4), overflow="ellipsis")
-                if i < graph.option_count:
-                    graph.replace_option_prompt_at_index(i, label)
+                if i+offset < graph.option_count:
+                    graph.replace_option_prompt_at_index(i+offset, label)
                 else:
                     graph.add_option(label)
         hint = "Enter / клик — закрепить" if cursor != self.base else "база закреплена"
@@ -172,6 +260,7 @@ class SyncScreen(ModalScreen):
             self.end = i
             self.picking = not self.picking
         else:
+            i -= Destination.SKY
             self.base = i
         self.hover = None
         self.draw()
@@ -198,6 +287,26 @@ class SyncScreen(ModalScreen):
             return
         if key == "leave":
             self.action_close()
+            return
+        if key.startswith("pick-"):
+            field = key.removeprefix("pick-")
+            entry = self.query_one("#"+field, Input)
+            repo = self.paths()[0 if field == "srcref" else 1]
+            self.pending = None
+            try:
+                choices = await asyncio.to_thread(branches, repo, local_only=field in ("old", "new"))
+            except (OSError, ValueError) as exc:
+                self.report(f"Не удалось прочитать ветки: {exc}")
+                return
+            if not choices:
+                self.report("В этом репозитории пока нет веток.")
+                return
+
+            def choose(ref):
+                if ref:
+                    entry.value = ref
+                    entry.cursor_position = len(ref)
+            self.app.push_screen(BranchPicker(repo, choices, entry.value), choose)
             return
         self.busy = True
         self.disabled = True

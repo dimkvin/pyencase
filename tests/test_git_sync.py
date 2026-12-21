@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from pyencase._git_sync import LinkMismatch, Preview, git, history, rename, text
+from pyencase._git_sync import LinkMismatch, Preview, branches, git, history, rename, text
 
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="Git required")
 
@@ -109,6 +109,16 @@ def test_bridge_requires_consent_and_identical_other_files(pair):
         Preview(src, dst, series, text(dst, "rev-parse", "HEAD"), "copy", align=True)
 
 
+def test_branch_choices(pair):
+    repo, _ = pair
+    git(repo, "branch", "backup/pre-work-sync-20261221")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    local = ["main", "backup/pre-work-sync-20261221"]
+    assert [ref for ref, _ in branches(repo, local_only=True)] == local
+    assert [ref for ref, _ in branches(repo)] == [*local, "refs/remotes/origin/main"]
+
+
 def test_mouse_transfer(pair, monkeypatch, tmp_path):
     pytest.importorskip("textual")
     pytest.importorskip("keyring")
@@ -118,6 +128,7 @@ def test_mouse_transfer(pair, monkeypatch, tmp_path):
     async def drive():
         src, dst = pair
         commit(dst, "another")
+        git(dst, "branch", "backup/pre-work-sync-20261221")
         (src / "pyproject.toml").write_text('[project]\nname="demo"\nversion="1"')
         app = Panel(src)
         async with app.run_test(size=(80, 24)) as pilot:
@@ -132,16 +143,27 @@ def test_mouse_transfer(pair, monkeypatch, tmp_path):
             app.theme = "textual-light"
             screen.query_one("#dst").value = str(dst)
             await pilot.pause()
+            await pilot.click("#pick-dstref")
+            await pilot.press(*"back", "enter")
+            assert screen.value("dstref") == "backup/pre-work-sync-20261221"
+            assert screen.value("srcref") == "HEAD"
+            await pilot.click("#pick-old")
+            await pilot.click("#choices", offset=(3, 1))
+            assert screen.value("old") == "main"
             await pilot.click("#read")
             await pilot.pause()
             await pilot.click("#srclog", offset=(4, 2))
             await pilot.click("#srclog", offset=(4, 1))
-            await pilot.hover("#dstlog", offset=(4, 2))
+            graph = screen.query_one("#dstlog")
+            await pilot.hover("#dstlog", offset=(4, graph.SKY + 2))
             await pilot.pause()
             assert screen.hover == 1 and screen.base == 0
+            assert all("○" in str(graph.get_option_at_index(i).prompt) for i in (1, 2))
             assert "закрепить" in str(screen.query_one("#train").content)
-            await pilot.click("#dstlog", offset=(4, 2))
+            await pilot.click("#dstlog", offset=(4, graph.SKY + 2))
             assert screen.base == 1
+            assert all("●" in str(graph.get_option_at_index(i).prompt) for i in (1, 2))
+            assert "●─╯" in str(graph.get_option_at_index(3).prompt)
             await pilot.click("#try")
             await pilot.pause()
             assert screen.preview and len(screen.preview.mapping) == 2, screen.query_one("#result").content
