@@ -37,6 +37,14 @@ For an existing checkout, use `git submodule update --init --recursive` instead 
 
 For builds, include `tools/pyencase` in `[tool.uv.workspace].members` so the build tools are installed in the project environment. See [example_pyproject.toml](example_pyproject.toml).
 
+## Git Sync
+
+Open **Git Sync → Открыть** in `pyencase tui`. Use trusted local repositories with Git installed: checkout filters may execute code. Enter source and destination directories and revisions, then click **Графы**. Each column shows up to 100 first-parent commits. `≈` suggests a matching stable patch ID, which ignores whitespace and metadata.
+
+Click both ends of an inclusive linear range on the left and a base on the right, or use arrows and Enter. Merge and empty commits are unsupported. Choose an unused branch name. **Проба** runs `git format-patch` and `git am` in a temporary clone. Review hashes and author addresses. Signatures are not copied. **Создать ветку** creates only the previewed local branch without switching or pushing.
+
+Optional email profiles are sections of `~/.config/pyencase/emails.toml`, e.g. `[public]` followed by `"developer@work.example" = "developer@public.example"`. Enter `public` to map exact author addresses. Messages are unchanged. The bottom controls rename or swap inactive destination branches; press twice to confirm. Swaps involve three renames and should not be interrupted.
+
 ## Terminal dashboard and publishing
 
 Install the optional dependencies into your Python 3.11+ tools environment:

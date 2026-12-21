@@ -17,6 +17,7 @@ from . import __version__, _uv
 from ._bootstrap import READY_ENV
 from ._diag import STATE_ENV
 from ._packages import inventory
+from ._sync_screen import SyncScreen
 from ._publish import INDEXES, Release
 
 HOME = {
@@ -30,6 +31,7 @@ HOME = {
     "Установщик": ("make", "Собрать приложение и системный пакет для этой ОС."),
     "Portable": ("make_nuitka_onefile", "Подготовить переносимую сборку в каталоге portable."),
     "Публикация": ("publish", "Открыть мастер. Ничего не отправляется автоматически."),
+    "Git Sync": ("git-sync", "Сравнить две локальные истории и скопировать серию патчей в новую ветку."),
     "Журнал": ("", "История этой сессии и последние сообщения output/pyencase.log."),
 }
 STEPS = [
@@ -104,7 +106,7 @@ class Panel(App):
     }
     #phrase { color: #ffcd55; }
     Footer { background: #0e162a; }
-    """
+    """ + SyncScreen.PANEL_CSS
 
     def __init__(self, root, publish=False):
         super().__init__()
@@ -252,10 +254,10 @@ class Panel(App):
             title = list(HOME)[step]
             cmd, explanation = HOME[title]
             if cmd:
-                details = f"❯ pyencase {cmd}"
+                details = "git format-patch → git am" if cmd == "git-sync" else f"❯ pyencase {cmd}"
                 if cmd == "upgrade --sync-only":
                     details += "\n\n" + inventory(self.root)
-                primary = "Открыть" if cmd == "publish" else "Выполнить"
+                primary = "Открыть" if cmd in ("publish", "git-sync") else "Выполнить"
             else:
                 details = (f"{self.root}\n\nPython   {sys.version.split()[0]}\nuv       {_uv.find_uv(self.root) or 'не найден'}"
                            f"\n\n{self.project.get('description', '')}\n\nF3  →  Мастер публикации Python-пакета")
@@ -352,7 +354,9 @@ class Panel(App):
             return
         if not self.publishing:
             cmd = list(HOME.values())[self.step][0]
-            if cmd == "publish":
+            if cmd == "git-sync":
+                self.push_screen(SyncScreen(self.root))
+            elif cmd == "publish":
                 self.action_publish()
             elif cmd:
                 self.run_cli(cmd)
