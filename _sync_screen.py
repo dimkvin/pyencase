@@ -8,29 +8,40 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Static
 
-from ._git_sync import Preview, history, rename
+from ._git_sync import LinkMismatch, Preview, history, rename
+
+
+class Destination(OptionList):
+    def on_mouse_move(self, event):
+        self.screen.follow(event.style.meta.get("option"))
+
+    def on_leave(self):
+        self.screen.follow(None)
+
+    def on_blur(self):
+        self.screen.follow(None)
 
 
 class SyncScreen(ModalScreen):
-    BINDINGS = [("escape", "close", "Назад")]
+    BINDINGS = [("escape", "close", "Назад"), ("f6", "app.change_theme", "Тема")]
     PANEL_CSS = """
-    SyncScreen { background: #090f20; color: #e4ecff; }
+    SyncScreen { background: $background; color: $text; }
     SyncScreen Horizontal { height: auto; }
     SyncScreen #graphs { height: 1fr; }
     SyncScreen Vertical { width: 1fr; }
     SyncScreen Input, SyncScreen Button {
         height: 1; border: none; padding: 0 1; margin: 0 1 0 0;
-        background: #203861; color: #deedff;
+        background: $panel; color: $text;
     }
     SyncScreen Input, SyncScreen Input:focus { width: 1fr; border: none; height: 1; }
     SyncScreen Button { min-width: 6; }
-    SyncScreen Button:focus, SyncScreen Input:focus { background: #ffcd55; color: #090f20; border: none; }
-    SyncScreen OptionList { height: 1fr; background: #101b32; border: solid #203861; }
-    SyncScreen OptionList:focus, SyncScreen VerticalScroll:focus { border: solid #ffcd55; }
-    SyncScreen #report { height: 6; border: solid #203861; }
-    SyncScreen #heading, SyncScreen #train { color: #76ddff; height: 1; }
-    SyncScreen #apply { background: #006d79; }
-    SyncScreen #apply:focus { background: #ffcd55; }
+    SyncScreen Button:focus, SyncScreen Input:focus { background: $accent; color: auto; border: none; }
+    SyncScreen OptionList { height: 1fr; background: $surface; border: solid $panel; }
+    SyncScreen OptionList:focus, SyncScreen VerticalScroll:focus { border: solid $accent; }
+    SyncScreen #report { height: 6; border: solid $panel; }
+    SyncScreen #heading, SyncScreen #train { color: $text-primary; height: 1; }
+    SyncScreen #apply { background: $primary; color: auto; }
+    SyncScreen #apply:focus { background: $accent; }
     """
 
     def __init__(self, root):
@@ -40,16 +51,18 @@ class SyncScreen(ModalScreen):
         self.loaded = None
         self.pending = None
         self.busy = False
+        self.hover = None
+        self.offer_bridge = False
 
     def compose(self):
-        yield Static(" Git Sync   ·   Enter: начало → конец слева, база справа   ·   Esc: назад", id="heading")
+        yield Static(" Git Sync · Enter: границы слева, база справа · F6: тема · Esc: назад", id="heading")
         with Horizontal(id="graphs"):
             for side, label in (("src", "Откуда"), ("dst", "Куда")):
                 with Vertical():
                     yield Static(f" {label}  ·  каталог и ветка / хеш")
                     yield Input(str(self.root), id=side)
                     yield Input("HEAD", id=side+"ref")
-                    yield OptionList(id=side+"log", markup=False)
+                    yield (Destination if side == "dst" else OptionList)(id=side+"log", markup=False)
         yield Static(" ≈ одинаковый патч   ● выбранный коммит   ◆ merge", id="train", markup=False)
         with Horizontal():
             yield Input("sync/import", id="branch", tooltip="Новая ветка")
@@ -83,6 +96,9 @@ class SyncScreen(ModalScreen):
 
     def invalidate(self):
         self.pending = None
+        if self.offer_bridge:
+            self.offer_bridge = False
+            self.query_one("#try", Button).label = "Проба"
         if self.preview:
             self.preview.close()
             self.preview = None
@@ -101,27 +117,49 @@ class SyncScreen(ModalScreen):
                 graph.clear_options()
             self.query_one("#train", Static).update(" Обнови графы")
 
-    def draw(self):
+    def follow(self, index):
+        if self.busy or not self.loaded or self.hover == index:
+            return
+        previous, self.hover = self.hover, index
+        self.draw({previous, index, self.base})
+
+    def on_option_list_option_highlighted(self, event):
+        if event.option_list.id == "dstlog" and event.option_list.has_focus:
+            self.follow(event.option_index)
+
+    def draw(self, update=None):
         lo, hi = sorted((self.start, self.end))
+        count = hi-lo+1
+        train = "─".join("●" for _ in range(min(count, 6)))
+        if count > 6:
+            train += f"…×{count}"
+        cursor = self.base if self.hover is None else self.hover
         for side, rows, other in (("src", self.left, self.right), ("dst", self.right, self.left)):
+            if update and side == "src":
+                continue
             graph = self.query_one("#"+side+"log", OptionList)
             patches = {r.patch for r in other if r.patch}
             for i, c in enumerate(rows):
+                if update and i not in update:
+                    continue
                 selected = lo <= i <= hi if side == "src" else i == self.base
-                mark = "●" if selected else "◆" if c.merge else "│"
+                mark = "◆" if c.merge else "●" if selected else "│"
+                floating = side == "dst" and i == cursor
+                if floating:
+                    mark = train + ("─▶" if selected else "┄▷")
                 twin = c.patch in patches
                 label = Text(f"{mark} {'≈' if twin else ' '} {c.oid[:8]} {c.title}",
-                             style="bold #ffcd55" if selected else "#49daca" if twin else "",
+                             style="bold underline" if floating else "bold" if selected else "italic" if twin else "",
                              no_wrap=True, overflow="ellipsis")
                 label.truncate(max(18, graph.content_size.width - 4), overflow="ellipsis")
                 if i < graph.option_count:
                     graph.replace_option_prompt_at_index(i, label)
                 else:
                     graph.add_option(label)
-        train = "─".join("●" for _ in range(min(hi-lo+1, 10)))
+        hint = "Enter / клик — закрепить" if cursor != self.base else "база закреплена"
         self.query_one("#train", Static).update(
-            f" {self.left[hi].oid[:8]} {train} {self.left[lo].oid[:8]}  ({hi-lo+1})"
-            f"  →  {self.right[self.base].oid[:8]}   ·   ≈ совпадение")
+            f" {self.left[hi].oid[:8]}…{self.left[lo].oid[:8]} ({count})"
+            f" → {self.right[cursor].oid[:8]} · {hint}")
 
     def on_option_list_option_selected(self, event):
         if self.busy or not self.loaded:
@@ -135,6 +173,7 @@ class SyncScreen(ModalScreen):
             self.picking = not self.picking
         else:
             self.base = i
+        self.hover = None
         self.draw()
         row, other = ((self.left[i], self.right) if event.option_list.id == "srclog"
                       else (self.right[i], self.left))
@@ -165,6 +204,7 @@ class SyncScreen(ModalScreen):
         try:
             src, dst, left, right = self.fields()
             pending = self.pending
+            align = self.offer_bridge
             if key != "apply":
                 self.invalidate()
             if key == "read":
@@ -174,12 +214,13 @@ class SyncScreen(ModalScreen):
                 self.left, self.right = rows
                 self.loaded = self.fields()
                 self.start = self.end = self.base = 0
+                self.hover = None
                 self.picking = False
                 for graph in self.query(OptionList):
                     graph.clear_options()
                 self.draw()
-                self.report("До 100 коммитов по первому родителю. ≈ — похожие изменения по patch-id, "
-                            "◆ — слияние. Enter слева дважды выбирает границы включительно.")
+                self.report("≈ — похожие изменения, состояние файлов может отличаться. ◆ — слияние. "
+                            "Выбери границы слева, наведи мышь на базу справа и закрепи кликом.")
             elif key == "try":
                 if self.loaded != self.fields():
                     raise ValueError("Сначала загрузи графы.")
@@ -187,8 +228,10 @@ class SyncScreen(ModalScreen):
                 self.report("Применяю патчи во временном клоне…")
                 self.preview = await asyncio.to_thread(
                     Preview, src, dst, self.left[lo:hi+1][::-1], self.right[self.base].oid,
-                    self.value("branch"), self.emails())
+                    self.value("branch"), self.emails(), align=align)
                 lines = [f"{a[:10]} → {b[:10]}  {mail}" for a, b, mail in self.preview.mapping]
+                if self.preview.bridge:
+                    lines.insert(0, "Дополнительный коммит · " + self.preview.bridge)
                 self.report(f"Новая ветка: {dst} · {self.preview.ref}\n" + "\n".join(lines))
                 self.query_one("#apply").disabled = False
             elif key == "apply" and self.preview:
@@ -208,6 +251,10 @@ class SyncScreen(ModalScreen):
                 await asyncio.to_thread(rename, dst, old, new, key == "swap")
                 self.loaded = None
                 self.report("Имена изменены локально. Обнови графы.")
+        except LinkMismatch as exc:
+            self.offer_bridge = True
+            self.query_one("#try", Button).label = "Проба с мостом"
+            self.report(str(exc))
         except Exception as exc:
             self.report(f"Ошибка: {exc}")
         finally:

@@ -96,8 +96,46 @@ def rename(repo, old, new, swap=False):
         raise
 
 
+class LinkMismatch(ValueError):
+    """Only the old gitlink differs; an explicit bridge commit is possible."""
+
+
+def _bridge(source, tmp, first, align):
+    parent = text(source, "show", "-s", "--format=%P", first)
+    if not parent:
+        return None
+
+    def tree(repo, rev):
+        return {path: meta for line in git(repo, "ls-tree", "-rz", rev).split(b"\0")
+                if line for meta, path in [line.split(b"\t", 1)]}
+
+    expected = tree(source, parent)
+    actual = tree(tmp, "HEAD")
+    if expected.keys() != actual.keys():
+        return None
+    changes = [p for p in expected if expected[p] != actual[p]]
+    if len(changes) != 1:
+        return None
+    path = changes[0]
+    if not all(t[path].startswith(b"160000 commit ") for t in (expected, actual)):
+        return None
+    after = tree(source, first).get(path)
+    if not after or not after.startswith(b"160000 commit ") or after in (actual[path], expected[path]):
+        return None
+    old, wanted, new = (entry.split()[-1].decode() for entry in (actual[path], expected[path], after))
+    name = os.fsdecode(path)
+    if not align:
+        raise LinkMismatch(
+            f"{first[:10]} · подмодуль {name}: в базе {old[:10]}, патч ждёт {wanted[:10]} → {new[:10]}.\n"
+            "Остальные файлы совпадают. «Проба с мостом» добавит отдельный коммит смены ссылки "
+            "перед серией только во временном клоне.")
+    git(tmp, "update-index", "--add", "--cacheinfo", "160000", wanted, name)
+    git(tmp, "commit", "-m", f"chore: align {name} with source patch base {wanted[:12]}")
+    return f"{name}: {old[:10]} → {wanted[:10]} · {text(tmp, 'rev-parse', '--short', 'HEAD')}"
+
+
 class Preview:
-    def __init__(self, source, target, commits, base, branch, emails=None):
+    def __init__(self, source, target, commits, base, branch, emails=None, *, align=False):
         self.target = target
         self.ref = branch_ref(target, branch)
         if text(target, "for-each-ref", "--format=%(refname)", self.ref):
@@ -108,12 +146,12 @@ class Preview:
         self.repo = Path(self.temp.name)
         self.mapping = []
         try:
-            self._apply(source, commits, base, emails or {})
+            self._apply(source, commits, base, emails or {}, align)
         except Exception:
             self.close()
             raise
 
-    def _apply(self, source, commits, base, emails):
+    def _apply(self, source, commits, base, emails, align):
         tmp = self.repo
         git(self.target, "clone", "--shared", "--no-checkout", "--quiet",
             "--", str(self.target.resolve()), str(tmp))
@@ -121,6 +159,7 @@ class Preview:
         for key in ("user.name", "user.email"):
             value = text(self.target, "config", "--get", key)
             git(tmp, "config", key, value)
+        self.bridge = _bridge(source, tmp, commits[0].oid, align)
         for c in commits:
             patch = git(source, "format-patch", "--stdout", "-1", "-k", "--binary",
                         "--no-signature", "--no-renames", "--no-ext-diff", c.oid, "--")
@@ -129,7 +168,9 @@ class Preview:
             try:
                 git(tmp, "am", "-k", "--no-3way", "--no-gpg-sign", data=patch)
             except ValueError as exc:
-                raise ValueError(f"{c.oid[:10]}: патч не применился\n{exc}") from exc
+                details = str(exc).split("hint:")[0].strip()
+                raise ValueError(f"{c.oid[:10]}: патч не применился. Проба отменена. "
+                                 f"Проверь базу и уже перенесённые изменения.\n{details}") from exc
             name, mail = text(tmp, "show", "-s", "--format=%an%n%ae").split("\n", 1)
             if mail in emails:
                 mail = emails[mail]

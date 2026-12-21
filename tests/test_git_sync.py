@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from pyencase._git_sync import Preview, git, history, rename, text
+from pyencase._git_sync import LinkMismatch, Preview, git, history, rename, text
 
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="Git required")
 
@@ -80,13 +80,44 @@ def test_conflict_leaves_no_branch(pair):
     assert not text(dst, "branch", "--list", "new")
 
 
-def test_mouse_transfer(pair):
+def test_bridge_requires_consent_and_identical_other_files(pair):
+    src, dst = pair
+    old, wanted, new = [c.oid for c in history(src, "HEAD")]
+
+    def link(repo, oid):
+        git(repo, "update-index", "--add", "--cacheinfo", "160000", oid, "tools/lib")
+        git(repo, "commit", "-m", "update lib")
+
+    git(src, "checkout", "--detach", new)
+    link(src, wanted)
+    link(src, new)
+    link(dst, old)
+    base = text(dst, "rev-parse", "HEAD")
+    series = history(src, "HEAD")[:1]
+    with pytest.raises(LinkMismatch, match="tools/lib"):
+        Preview(src, dst, series, base, "copy")
+    p = Preview(src, dst, series, base, "copy", align=True)
+    try:
+        assert p.bridge and wanted[:10] in p.bridge
+        assert text(p.repo, "rev-parse", "HEAD^{tree}") == text(src, "rev-parse", "HEAD^{tree}")
+        assert text(p.repo, "rev-parse", "HEAD~2") == base
+        assert not text(dst, "branch", "--list", "copy")
+    finally:
+        p.close()
+    commit(dst, "different")
+    with pytest.raises(ValueError, match="патч не применился"):
+        Preview(src, dst, series, text(dst, "rev-parse", "HEAD"), "copy", align=True)
+
+
+def test_mouse_transfer(pair, monkeypatch, tmp_path):
     pytest.importorskip("textual")
     pytest.importorskip("keyring")
     from pyencase._tui import HOME, Panel
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
 
     async def drive():
         src, dst = pair
+        commit(dst, "another")
         (src / "pyproject.toml").write_text('[project]\nname="demo"\nversion="1"')
         app = Panel(src)
         async with app.run_test(size=(80, 24)) as pilot:
@@ -94,13 +125,23 @@ def test_mouse_transfer(pair):
             await pilot.pause()
             await pilot.click("#primary")
             screen = app.screen
+            await pilot.press("f6")
+            assert app.screen is not screen
+            await pilot.press("escape")
+            assert app.screen is screen
+            app.theme = "textual-light"
             screen.query_one("#dst").value = str(dst)
             await pilot.pause()
             await pilot.click("#read")
             await pilot.pause()
             await pilot.click("#srclog", offset=(4, 2))
             await pilot.click("#srclog", offset=(4, 1))
-            await pilot.click("#dstlog", offset=(4, 1))
+            await pilot.hover("#dstlog", offset=(4, 2))
+            await pilot.pause()
+            assert screen.hover == 1 and screen.base == 0
+            assert "закрепить" in str(screen.query_one("#train").content)
+            await pilot.click("#dstlog", offset=(4, 2))
+            assert screen.base == 1
             await pilot.click("#try")
             await pilot.pause()
             assert screen.preview and len(screen.preview.mapping) == 2, screen.query_one("#result").content
@@ -108,5 +149,6 @@ def test_mouse_transfer(pair):
             await pilot.pause()
             assert not screen.preview and screen.query_one("#apply").disabled
             await pilot.press("escape")
+        assert Panel(src).theme == "textual-light"
 
     asyncio.run(drive())

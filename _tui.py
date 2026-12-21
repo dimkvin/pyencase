@@ -10,6 +10,7 @@ from pathlib import Path
 import keyring
 from rich.markdown import Markdown
 from textual.app import App, ComposeResult
+from textual.theme import Theme
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Checkbox, Collapsible, Footer, Input, OptionList, Static
 
@@ -63,53 +64,63 @@ def system_store():
 class Panel(App):
     BINDINGS = [
         ("f2", "home", "Панель"), ("f3", "publish", "Выпуск"), ("f4", "log", "Журнал"),
-        ("f8", "next", "Далее"), ("f10", "quit", "Выход"),
+        ("f6", "change_theme", "Тема"), ("f8", "next", "Далее"), ("f10", "quit", "Выход"),
     ]
     CSS = """
-    Screen { background: #090f20; color: #e4ecff; }
-    #brand { height: 2; background: #122143; color: #76ddff; padding: 0 2; content-align: left middle; text-style: bold; }
+    Screen { background: $background; color: $text; }
+    #brand { height: 2; background: $panel; color: $text-primary; padding: 0 2; content-align: left middle; text-style: bold; }
     #body { height: 1fr; }
-    #menu { width: 22; padding: 1 0; border: none; background: #101b32; }
-    #menu:blur > .option-list--option-highlighted { background: #1c3e70; color: #ffcd55; }
-    #meter { height: 1; background: #122143; color: #49daca; padding-left: 2; }
-    Collapsible { padding: 0; background: #101b32; border: none; }
+    #menu { width: 22; padding: 1 0; border: none; background: $surface; }
+    #menu:blur > .option-list--option-highlighted { background: $panel; color: $text-accent; }
+    #meter { height: 1; background: $panel; color: $text-success; padding-left: 2; }
+    Collapsible { padding: 0; background: $surface; border: none; }
     #menu > .option-list--option { padding: 0 1; }
-    #menu > .option-list--option-highlighted { background: #2464be; color: white; text-style: bold; }
+    #menu > .option-list--option-highlighted { background: $primary; color: auto; text-style: bold; }
     #pane { padding: 0 2; }
     #pane:focus {
         padding: 0 2 0 1;
-        border-left: heavy #ffcd55;
-        background: #102441;
+        border-left: heavy $accent;
+        background: $surface;
     }
-    #pane:focus #title { background: #ffcd55; color: #090f20; }
-    #pane:focus #explain { color: #d3e6ff; }
-    #title { color: #ffcd55; text-style: bold; }
-    #explain { color: #a9bedb; margin: 1 0; }
-    #details { color: #e1ecff; }
-    #index { color: #ffd064; }
-    #status { height: auto; max-height: 3; padding: 0 1; background: #182845; color: #79ebce; }
-    #status.error { color: #ffa4af; }
-    #actions { height: 3; background: #112040; align: right middle; }
-    Button { min-width: 10; margin-right: 1; background: #203861; color: #deedff; }
+    #pane:focus #title { background: $accent; color: auto; }
+    #pane:focus #explain { color: $text; }
+    #title { color: $text-accent; text-style: bold; }
+    #explain { color: $text-muted; margin: 1 0; }
+    #details { color: $text; }
+    #index { color: $text-accent; }
+    #status { height: auto; max-height: 3; padding: 0 1; background: $panel; color: $text-success; }
+    #status.error { color: $text-error; }
+    #actions { height: 3; background: $surface; align: right middle; }
+    Button { min-width: 10; margin-right: 1; background: $panel; color: $text; }
     Button:focus, #primary:focus, #index:focus, #load:focus, #remember:focus,
-    CollapsibleTitle:focus { background: #ffcd55; color: #090f20; text-style: bold underline; }
-    #primary { background: #006d79; color: white; }
-    #primary.danger { background: #b43152; }
-    #primary.danger:focus { background: #ff91a8; color: #210813; }
-    #stars { color: #f9cd68; text-align: center; height: 1; }
+    CollapsibleTitle:focus { background: $accent; color: auto; text-style: bold underline; }
+    #primary { background: $primary; color: auto; }
+    #primary.danger { background: $error; }
+    #primary.danger:focus { background: $error-lighten-1; color: auto; }
+    #stars { color: $text-accent; text-align: center; height: 1; }
     Input, Checkbox { width: 100%; }
     #index, #load, #remember, #token, #confirm { height: 1; border: none; margin: 0; padding: 0 1; }
     #token:focus, #confirm:focus {
-        background: #22427b;
-        border-left: heavy #ffcd55;
+        background: $panel;
+        border-left: heavy $accent;
         padding: 0 1 0 0;
     }
-    #phrase { color: #ffcd55; }
-    Footer { background: #0e162a; }
+    #phrase { color: $text-accent; }
+    Footer { background: $surface; }
     """ + SyncScreen.PANEL_CSS
 
     def __init__(self, root, publish=False):
         super().__init__()
+        self.register_theme(Theme("pyencase", primary="#478cf0", accent="#ffcd55",
+                                  background="#090f20", foreground="#e4ecff", surface="#101b32",
+                                  panel="#203861", success="#49daca", error="#b43152"))
+        self.theme_file = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "pyencase/theme"
+        try:
+            saved = self.theme_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            saved = ""
+        self.theme = saved if saved in self.available_themes else "pyencase"
+        self.initial_theme = self.theme
         self.root = root
         self.publishing = publish
         self.step = 0
@@ -148,6 +159,14 @@ class Panel(App):
             yield Button(id="primary")
             yield Button("Далее →", id="next")
         yield Footer()
+
+    def on_unmount(self):
+        if self.theme != self.initial_theme:
+            try:
+                self.theme_file.parent.mkdir(parents=True, exist_ok=True)
+                self.theme_file.write_text(self.theme + "\n", encoding="utf-8")
+            except OSError:
+                pass
 
     def on_mount(self):
         self.show_mode(self.publishing)
