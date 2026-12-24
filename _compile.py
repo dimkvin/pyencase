@@ -518,8 +518,20 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
     compile_args.extend(build_platform.nuitka_options(conf, debug=debug))
     # иконка, режим сборки (.dist/.app), консоль - см. _platform
 
+    # Отладочная onefile-сборка тоже должна нести встроенные утилиты:
+    # иначе XZ/DD ищутся только рядом с EXE, и проверка в чистом WinPE падает.
     if debug:
-        return nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args)
+        _output_dir().mkdir(parents=True, exist_ok=True)
+    embedded_options, embedded_vendor_dirs, staged_dirs, config_path = (
+        _prepare_onefile_binary_dirs(_output_dir()) if debug else ([], set(), [], None)
+    )
+    compile_args.extend(embedded_options)
+    try:
+        if debug:
+            return nuitka_interpret_and_compile(Path(f"{conf['src_path']}/{conf['modname']}"), *compile_args)
+    finally:
+        if debug:
+            _cleanup_onefile_binary_dirs(staged_dirs, config_path)
 
     fingerprint = build_fingerprint(compile_args)
     stamp = _fingerprint_path()

@@ -246,6 +246,40 @@ def test_nuitka_onefile_embeds_configured_binary_dirs_without_sidecar(conf, monk
     assert not (portable / "pyencase-onefile-binaries.nuitka-package.config.yml").exists()
 
 
+def test_nuitka_debug_onefile_embeds_configured_binary_dirs(conf, monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    vendor = tmp_path / "vendor_tools"
+    vendor.mkdir()
+    (tmp_path / "src" / "my_app").mkdir(parents=True)
+    (vendor / "dd.exe").write_bytes(b"vendor-dd")
+    (vendor / "xz.exe").write_bytes(b"vendor-xz")
+    (vendor / "liblzma.dll").write_bytes(b"vendor-dll")
+    conf.update({
+        "project_dir": str(tmp_path),
+        "output_dir": str(output),
+        "nuitka": {"python_flags": ["-m"], "onefile_binary_dirs": {"vendor_tools": "DiskStreamTools"}},
+    })
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(_compile, "_output_dir", lambda: output)
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
+    seen = {}
+
+    def fake_compile(entrypoint, *args):
+        config_arg = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--user-package-configuration-file="))
+        stage = Path(entrypoint) / "__pyencase_onefile_payload_0"
+        seen["stage_files"] = sorted(path.name for path in stage.iterdir())
+        seen["config"] = Path(config_arg).read_text(encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", fake_compile)
+
+    assert _compile.pack_from_nuitka(debug=True) is True
+    assert seen["stage_files"] == ["dd.exe", "liblzma.dll", "xz.exe"]
+    assert "dest_path: 'DiskStreamTools'" in seen["config"]
+    assert not (tmp_path / "src" / "my_app" / "__pyencase_onefile_payload_0").exists()
+    assert not (output / "pyencase-onefile-binaries.nuitka-package.config.yml").exists()
+
+
 def test_nuitka_onefile_preserves_windows_icon_and_console_options(conf, monkeypatch, tmp_path):
     conf["output_dir"] = str(tmp_path / "output")
     monkeypatch.setattr(_compile, "current_platform", lambda: _platform.WindowsPlatform())
