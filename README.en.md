@@ -43,6 +43,8 @@ For builds, include `tools/pyencase` in `[tool.uv.workspace].members` so the bui
 
 Press F6 in the dashboard or Git Sync to pick a theme. Try `textual-light`, `nord`, `ansi-dark`, or `ansi-light`. Select `pyencase` for the original palette. The selection is saved on exit under `$XDG_CONFIG_HOME/pyencase/theme` (default `~/.config/pyencase/theme`).
 
+For a festive theme, press **F6**, type `christmas` (evergreen and gold) or `new-year` (winter sky and snowflakes), then press Enter. Press **F1** on the dashboard for a seasonal greeting.
+
 ## Git Sync
 
 Open **Git Sync → Открыть** in `pyencase tui`. Use trusted local repositories with Git installed: checkout filters may execute code. Enter source and destination directories and revisions, then click **Графы**. Each column shows up to 100 first-parent commits. `≈` suggests a matching stable patch ID, which ignores whitespace and metadata.

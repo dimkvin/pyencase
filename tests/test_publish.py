@@ -130,6 +130,29 @@ def test_verify_requires_both_digests(release, monkeypatch):
     assert "SHA-256" in release.lookup("PyPI", verify=True)
 
 
+def test_holiday_themes_persist_without_resetting_wizard(release, monkeypatch, tmp_path):
+    pytest.importorskip("textual")
+    pytest.importorskip("keyring")
+    from pyencase._tui import Panel
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    async def drive():
+        panel = Panel(release.root)
+        async with panel.run_test(size=(80, 24)) as pilot:
+            await pilot.press("f3", "f8")
+            for theme in ("christmas", "new-year"):
+                panel.theme = theme
+                await pilot.pause()
+                assert panel.step == 1
+                await pilot.press("f1")
+                await pilot.click("#close-about")
+                assert panel.screen is panel.screen_stack[0]
+        assert Panel(release.root).theme == "new-year"
+
+    asyncio.run(drive())
+
+
 def test_terminal_navigation_and_token_isolation(release, monkeypatch):
     pytest.importorskip("textual")
     pytest.importorskip("keyring")

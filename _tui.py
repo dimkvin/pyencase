@@ -9,6 +9,7 @@ from pathlib import Path
 
 import keyring
 from rich.markdown import Markdown
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.screen import ModalScreen
 from textual.theme import Theme
@@ -86,6 +87,10 @@ class About(ModalScreen):
                 "  ▄███▀ ██ ▀██\n"
                 "  ▀▀    ██    ▀\n"
                 "        ▀", id="signature")
+            if self.app.theme == "christmas":
+                yield Static("[#ffd67b]★ С Рождеством! ★[/]")
+            elif self.app.theme == "new-year":
+                yield Static("[#91eaff]❄ С Новым годом! ❄[/]")
             yield Static("© 2026 dimkvin · MIT")
             yield Button("Закрыть · Esc", id="close-about")
 
@@ -149,6 +154,12 @@ class Panel(App):
         self.register_theme(Theme("pyencase", primary="#478cf0", accent="#ffcd55",
                                   background="#090f20", foreground="#e4ecff", surface="#101b32",
                                   panel="#203861", success="#49daca", error="#b43152"))
+        self.register_theme(Theme("christmas", primary="#21775f", accent="#ffd67b",
+                                  background="#071e1c", foreground="#f2fff9", surface="#0c2927",
+                                  panel="#15443b", success="#66f1c0", error="#cc365b"))
+        self.register_theme(Theme("new-year", primary="#6754ba", accent="#91eaff",
+                                  background="#100e2b", foreground="#f2efff", surface="#181937",
+                                  panel="#302656", success="#64eddc", error="#c53565"))
         self.theme_file = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "pyencase/theme"
         try:
             saved = self.theme_file.read_text(encoding="utf-8").strip()
@@ -205,7 +216,22 @@ class Panel(App):
 
     def on_mount(self):
         self.show_mode(self.publishing)
+        self.watch(self, "theme", self.refresh_brand, init=False)
         self.set_interval(0.13, self.animate_stars)
+
+    def refresh_brand(self):
+        name = self.project.get("name", self.root.name)
+        symbol = {"christmas": "★ ", "new-year": "❄ "}.get(self.theme, "❯_")
+        title = Text(f"{symbol}  pyencase  {__version__}    │    {name}   {self.project.get('version', '')}    │    "
+                     + (self.index if self.publishing else "ПРОЕКТ"))
+        if self.theme in ("christmas", "new-year"):
+            christmas = self.theme == "christmas"
+            colors = ("#ffd67b", "#ff8092", "#66f1c0") if christmas else ("#91eaff", "#d2baff", "#ffcb79")
+            title.stylize(colors[0], 0, 1)
+            if len(title) + 16 <= self.size.width:
+                for i, glyph in enumerate("●─★─●─★─●" if christmas else "✧ · ❄ · ✧"):
+                    title.append(("   " if not i else "") + glyph, style=colors[i % 3])
+        self.screen_stack[0].query_one("#brand", Static).update(title)
 
     def animate_stars(self):
         if self.frames:
@@ -281,10 +307,7 @@ class Panel(App):
         self.logging_view = log
         self.clear_credentials()
         self.query_one("#menu", OptionList).highlighted = step
-        name = self.project.get("name", self.root.name)
-        self.query_one("#brand", Static).update(
-            f"❯_  pyencase  {__version__}    │    {name}   {self.project.get('version', '')}    │    "
-            + (self.index if self.publishing else "ПРОЕКТ"))
+        self.refresh_brand()
         self.query_one("#meter", Static).update("  ".join(
             ("━━━━" if i <= step else "┄┄┄┄") for i in range(count)))
         for i in range(2):
@@ -322,6 +345,7 @@ class Panel(App):
         else:
             title, explanation = STEPS[step]
             if step == 0:
+                name = self.project.get("name", self.root.name)
                 details = f"{self.root}\n\n{name}  →  {r.name}=={r.version}\n{r.url(self.index)}"
                 primary = "Проверить имя"
             elif step == 1:
