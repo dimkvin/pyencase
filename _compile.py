@@ -71,7 +71,7 @@ def pack_from_pyinstaller(*, onefile: bool) -> bool:
         # прошлая сборка заменяется без вопроса
         "--onefile" if onefile else "--onedir",
         "--windowed",
-        f"--icon={Path(str(conf['icon'])).absolute()}",
+        f"--icon={current_platform().build_icon(Path(conf['icon']), output_dir).absolute()}",
         f"--name={_build_executable_name()}",
         "--clean",
         "--optimize=2",
@@ -515,7 +515,8 @@ def pack_from_nuitka(debug: bool = False, *, reuse_fresh: bool = False) -> bool:
             ]
         )
 
-    compile_args.extend(build_platform.nuitka_options(conf, debug=debug))
+    icon = build_platform.build_icon(Path(conf["icon"]), _output_dir())
+    compile_args.extend(build_platform.nuitka_options({**conf, "icon": icon}, debug=debug))
     # иконка, режим сборки (.dist/.app), консоль - см. _platform
 
     # Отладочная onefile-сборка тоже должна нести встроенные утилиты:

@@ -149,6 +149,10 @@ Build on the target OS and architecture. The default output directory is `output
 | Windows | `.dist/` and Inno Setup `.exe` | Inno Setup, MSVC or MinGW |
 | macOS | `.app` and `.dmg` | Xcode Command Line Tools, codesign, hdiutil |
 
+On macOS, pyencase passes `.icns` icons directly to Nuitka or PyInstaller.
+For `.ico` and `.png` it uses the system tools `sips` and `iconutil` to create
+`pyencase-app.icns` in the build output directory.
+
 `make` can reuse a matching release build fingerprint. `build` always recompiles. Under `[tool.pyencase.nuitka]` configure Python flags, plugins, LTO, file metadata, Qt translations and Windows onefile binary directories. Use `[tool.pyencase.installer]` for installer settings and vendor files. An ad hoc macOS signature may require explicit approval in Gatekeeper.
 
 For several applications use `[[tool.pyencase.targets]]` tables. Each inherits common settings. Targets are numbered from 1. `pyencase build 2` selects the second; `pyencase build all` builds every target. `run` launches one target at a time.

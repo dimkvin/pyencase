@@ -322,8 +322,9 @@ macOS без подписи разработчика Apple: Nuitka подпис�
 `Contents/MacOS`) pyencase переподписывает его так же - иначе Apple Silicon бандл
 не запустит. Gatekeeper при первом запуске просит открыть программу через ПКМ ->
 «Открыть»; памятка об этом лежит внутри `.dmg` (там же ярлык на «Программы»).
-Иконку `.ico` Nuitka переводит в `.icns` сама - через `imageio`, он ставится
-вместе с pyencase только на macOS.
+На macOS pyencase передаёт готовую иконку `.icns` напрямую в Nuitka или PyInstaller.
+Для `.ico` и `.png` он создаёт `pyencase-app.icns` в каталоге сборки
+системными утилитами `sips` и `iconutil`.
 
 ### output_dir - куда класть сборку
 

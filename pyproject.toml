@@ -16,8 +16,6 @@ dependencies = [
     "colorama",
     # раньше был только транзитивной зависимостью (через qrcode/PyInstaller) -
     # теперь shell.print сам зовёт colorama.init(), нужен явно, а не по случайности
-    "imageio; sys_platform == 'darwin'",
-    # только macOS: Nuitka переводит иконку .ico в .icns бандла через него
 ]
 
 [project.optional-dependencies]

@@ -18,7 +18,9 @@ current_platform().<что нужно> и сам sys.platform не провер�
 
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from . import _core, _sysdeps
@@ -43,6 +45,9 @@ class BuildPlatform:
     def build_executable_name(self, homename: str, version: str) -> str:
         "имя исполняемого файла, которое получит сборка"
         return f"{homename}_{version}{self.executable_suffix}"
+
+    def build_icon(self, icon: Path, output: Path) -> Path:
+        return icon
 
     def nuitka_options(self, conf: dict, *, debug: bool) -> list[str]:
         """флаги Nuitka, зависящие от ОС. debug - отладочная однофайловая сборка
@@ -189,11 +194,31 @@ class MacPlatform(BuildPlatform):
         # без версии в имени: у бандла имя исполняемого файла записано в Info.plist,
         # а обновление - это замена всего .app целиком
 
+    def build_icon(self, icon: Path, output: Path) -> Path:
+        """Передаём обоим сборщикам готовый ICNS без Python-библиотек обработки изображений."""
+        if icon.suffix == ".icns":
+            return icon
+        output.mkdir(parents=True, exist_ok=True)
+        destination = output / "pyencase-app.icns"
+        with tempfile.TemporaryDirectory(dir=output) as temp:
+            folder = Path(temp) / "app.iconset"
+            folder.mkdir()
+            for size in (16, 32, 128, 256, 512):
+                for scale in (1, 2):
+                    pixels = str(size * scale)
+                    suffix = "@2x" if scale == 2 else ""
+                    png = folder / f"icon_{size}x{size}{suffix}.png"
+                    subprocess.run(["/usr/bin/sips", "-s", "format", "png", "-z", pixels, pixels,
+                                    str(icon.absolute()), "--out", str(png)], check=True,
+                                   stdout=subprocess.DEVNULL)
+            result = Path(temp) / "app.icns"
+            subprocess.run(["/usr/bin/iconutil", "-c", "icns", str(folder), "-o", str(result)], check=True)
+            result.replace(destination)
+        return destination
+
     def nuitka_options(self, conf: dict, *, debug: bool) -> list[str]:
         options = [
             f"--macos-app-icon={conf['icon']}",
-            # .ico -> .icns Nuitka переводит сама (нужен пакет imageio - см.
-            # зависимости pyencase)
             f"--macos-app-name={_core.display_name()}",
             f"--macos-app-version={str(conf['version']).split(' ')[0]}",
         ]

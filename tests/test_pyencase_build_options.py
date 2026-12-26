@@ -319,6 +319,7 @@ def test_nuitka_onefile_rejects_macos(conf, monkeypatch):
 def test_pyinstaller_builds_the_package_from_src_path(conf, monkeypatch, tmp_path, onefile, mode):
     "оба режима - одна функция: точка входа и пакет из src_path, всё побочное - в output_dir"
 
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.LinuxPlatform())
     seen = []
     monkeypatch.setattr(_compile, "run_tee", lambda command: seen.append(command) or TeeResult(0, ""))
 
@@ -335,10 +336,45 @@ def test_pyinstaller_builds_the_package_from_src_path(conf, monkeypatch, tmp_pat
 
 
 def test_failed_pyinstaller_build_is_reported_as_a_failure(conf, monkeypatch):
+    monkeypatch.setattr(_compile, "current_platform", lambda: _platform.LinuxPlatform())
     monkeypatch.setattr(_compile, "run_tee", lambda command: TeeResult(1, "boom"))
     monkeypatch.setattr(_compile, "diagnose_build_failure", lambda output, tool: False)
 
     assert _compile.pack_from_pyinstaller(onefile=False) is False
+
+
+def test_macos_builders_receive_native_icon(conf, monkeypatch, tmp_path):
+    mac = _platform.MacPlatform()
+    monkeypatch.setattr(_compile, "current_platform", lambda: mac)
+    calls = []
+
+    def convert(args, *, check, **kwargs):
+        assert check
+        calls.append(args)
+        if args[0] == "/usr/bin/sips":
+            assert args[-3] == str(tmp_path / conf["icon"])
+            Path(args[-1]).write_bytes(b"png")
+        else:
+            assert args[0] == "/usr/bin/iconutil"
+            assert {p.name for p in Path(args[3]).iterdir()} == {
+                f"icon_{size}x{size}{suffix}.png"
+                for size in (16, 32, 128, 256, 512) for suffix in ("", "@2x")
+            }
+            Path(args[-1]).write_bytes(b"icns")
+
+    monkeypatch.setattr(_platform.subprocess, "run", convert)
+    assert mac.build_icon(Path("original.icns"), tmp_path) == Path("original.icns")
+    assert not calls
+    seen = []
+    monkeypatch.setattr(_compile, "run_tee", lambda command: seen.extend(command) or TeeResult(0, ""))
+    monkeypatch.setattr(_compile, "nuitka_interpret_and_compile", lambda path, *args: seen.extend(args) or True)
+    assert _compile.pack_from_pyinstaller(onefile=False)
+    assert _compile.pack_from_nuitka(debug=True)
+    icon = Path("output/pyencase-app.icns")
+    assert icon.read_bytes() == b"icns"
+    assert f"--macos-app-icon={icon}" in seen
+    assert f"--icon={icon.absolute()}" in seen
+    assert conf["icon"] == "design/icon.ico"
 
 
 ######################## ======================== язык установщика ======================== ########################
