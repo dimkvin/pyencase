@@ -16,7 +16,7 @@ from textual.theme import Theme
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Checkbox, Collapsible, Footer, Input, OptionList, Static
 
-from . import __version__, _uv
+from . import __version__, _chime, _uv
 from ._bootstrap import READY_ENV
 from ._diag import STATE_ENV
 from ._packages import inventory
@@ -73,6 +73,7 @@ class About(ModalScreen):
     }
     About Static { width: 100%; text-align: center; }
     About #signature { width: 16; text-align: left; color: #ffdc8a; margin: 1 7; }
+    About #sound { height: 1; padding: 0; border: none; width: 100%; }
     """
 
     def compose(self):
@@ -92,7 +93,21 @@ class About(ModalScreen):
             elif self.app.theme == "new-year":
                 yield Static("[#91eaff]❄ С Новым годом! ❄[/]")
             yield Static("© 2026 dimkvin · MIT")
+            yield Checkbox("Звук при успехе", self.app.sound, id="sound")
             yield Button("Закрыть · Esc", id="close-about")
+
+    def on_checkbox_changed(self, event: Checkbox.Changed):
+        event.stop()
+        if event.value == self.app.sound:
+            return
+        self.app.sound = event.value
+        if event.value:
+            _chime.play()
+        try:
+            self.app.sound_file.parent.mkdir(parents=True, exist_ok=True)
+            self.app.sound_file.write_text("on" if event.value else "off", encoding="utf-8")
+        except OSError:
+            self.notify("Звук изменён только для этого сеанса.", severity="warning")
 
     def on_button_pressed(self, event: Button.Pressed):
         event.stop()
@@ -161,6 +176,11 @@ class Panel(App):
                                   background="#100e2b", foreground="#f2efff", surface="#181937",
                                   panel="#302656", success="#64eddc", error="#c53565"))
         self.theme_file = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "pyencase/theme"
+        self.sound_file = self.theme_file.with_name("sound")
+        try:
+            self.sound = self.sound_file.read_text(encoding="utf-8").strip() == "on"
+        except (OSError, UnicodeError):
+            self.sound = False
         try:
             saved = self.theme_file.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeError):
@@ -414,6 +434,8 @@ class Panel(App):
         with self.suspend():
             result = subprocess.run([sys.executable, str(Path(__file__).with_name("__main__.py")), *command.split()],
                                     cwd=self.root, env=env)
+            if self.sound and result.returncode == 0 and command in {"build", "make", "make_nuitka_onefile"}:
+                _chime.play()
             input("\nEnter — вернуться к панели")
         line = f"pyencase {command} → {result.returncode}"
         self.history.append(line)
@@ -467,6 +489,8 @@ class Panel(App):
                 self.go(step)
                 self.message({2: "Сборка готова. Открой состав архивов.", 3: "Проверка пройдена.",
                               4: "Пакет установлен и проверен во временном окружении."}[step])
+                if self.sound and step == 2:
+                    _chime.play()
                 return
             if step == 5 and index not in self.uploaded:
                 token = self.query_one("#token", Input).value.strip()
@@ -490,6 +514,8 @@ class Panel(App):
                 self.go(6)
                 self.frames = 12
                 self.message("Файлы на сайте совпадают с локальными.")
+                if self.sound:
+                    _chime.play()
         except Exception as exc:
             self.message("Не удалось прочитать системное хранилище." if action == "load" else str(exc)[-240:], True)
         finally:

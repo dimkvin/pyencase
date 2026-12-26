@@ -6,6 +6,8 @@
 
 ### Новые возможности
 
+- В панели появились праздничные темы `christmas` и `new-year` (F6) и необязательный тихий сигнал об успешной сборке или сверке опубликованных файлов (F1).
+
 - `pyencase run` готовит окружение и запускает модуль или скрипт. Аргументы после `--` получает приложение. При ошибке можно посмотреть traceback в отдельном терминале.
 - `pyencase tui` открывает панель проекта с выбором темы и списком пакетов. Для панели и мастера публикации нужна дополнительная группа зависимостей `pyencase[tui]`.
 - В Git Sync можно сравнить изменения в двух локальных историях, выбрать диапазон и опробовать перенос во временном клоне. Новая ветка создаётся только после подтверждения.
@@ -18,6 +20,8 @@
 - Сборки Windows с PySide6 включают `icuuc.dll`. Отладочные onefile-сборки также встраивают настроенные утилиты. На macOS для преобразования иконок используются системные `sips` и `iconutil`.
 
 ### English
+
+- The dashboard adds `christmas` and `new-year` themes (F6) and an optional chime for successful builds and published file verification (F1).
 
 - `pyencase run` prepares the environment and runs a module or script. Arguments after `--` go to the application. A separate terminal can display tracebacks.
 - Install `pyencase[tui]` to use the terminal dashboard, themes, package inventory and publishing wizard.

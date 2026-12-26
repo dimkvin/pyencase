@@ -130,6 +130,38 @@ def test_verify_requires_both_digests(release, monkeypatch):
     assert "SHA-256" in release.lookup("PyPI", verify=True)
 
 
+def test_sound_is_quiet_and_optional(release, monkeypatch, tmp_path):
+    import struct
+    import wave
+    pytest.importorskip("textual")
+    pytest.importorskip("keyring")
+    from pyencase._tui import Panel, _chime
+
+    with wave.open(io.BytesIO(_chime.waveform())) as audio:
+        assert audio.getnchannels() == 1 and audio.getsampwidth() == 2
+        assert 0 < audio.getnframes() / audio.getframerate() <= 0.5
+        samples = audio.readframes(audio.getnframes())
+        assert 0 < max(abs(s) for s, in struct.iter_unpack("<h", samples)) < 2048
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    played = []
+    monkeypatch.setattr(_chime, "play", lambda: played.append(True))
+
+    async def drive():
+        panel = Panel(release.root)
+        assert not panel.sound
+        async with panel.run_test(size=(80, 24)) as pilot:
+            await pilot.press("f1")
+            assert not played
+            await pilot.click("#sound")
+            assert panel.sound and Panel(release.root).sound
+            await pilot.press("escape", "f1")
+            await pilot.click("#sound")
+            assert not Panel(release.root).sound
+            assert len(played) == 1
+
+    asyncio.run(drive())
+
+
 def test_holiday_themes_persist_without_resetting_wizard(release, monkeypatch, tmp_path):
     pytest.importorskip("textual")
     pytest.importorskip("keyring")
