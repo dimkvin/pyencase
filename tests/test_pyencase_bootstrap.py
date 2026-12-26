@@ -45,6 +45,17 @@ def test_entry_file_parses_as_the_oldest_python_it_can_report_on():
     ast.parse(source, feature_version=(3, 6))
 
 
+def test_direct_launch_from_unpacked_sdist(tmp_path):
+    source = tmp_path / "pyencase-0.3.0"
+    source.mkdir()
+    for path in PACKAGE_DIR.glob("*.py"):
+        shutil.copyfile(path, source / path.name)
+    result = subprocess.run([sys.executable, "-I", str(source / "__main__.py"), "--help"],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "publish" in result.stdout
+
+
 def test_entry_point_on_too_old_python_says_so_instead_of_crashing(monkeypatch, capsys):
     monkeypatch.setattr(sys, "version_info", (3, 7, 3, "final", 0))
     main = __import__("pyencase.__main__", fromlist=["cli_entrypoint"])

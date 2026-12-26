@@ -230,7 +230,7 @@ def _one_pass(package: str, args: List[str]) -> int:
 
     env = dict(os.environ)
     env[READY_ENV] = str(venv)
-    if command == "run":
+    if command == "run" or package == "_pyencase_source":
         # Установленная отдельно команда не обязана быть зависимостью проекта.
         # Загружаем этот же pyencase, не добавляя чужой site-packages в PYTHONPATH.
         return subprocess.run([str(_env.venv_python(venv)), str(package_dir / "__main__.py"), *args], env=env).returncode
@@ -281,7 +281,8 @@ def main(package: str, args: List[str]) -> int:
                 shell.palette.Cyan,
                 shell.fillers.caption,
             )
-            code = subprocess.run([sys.executable, "-m", package, *args]).returncode
+            entry = [str(Path(__file__).with_name("__main__.py"))] if package == "_pyencase_source" else ["-m", package]
+            code = subprocess.run([sys.executable, *entry, *args]).returncode
 
         return code
     except KeyboardInterrupt:

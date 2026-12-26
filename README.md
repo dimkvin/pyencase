@@ -5,6 +5,7 @@
   Run Python projects from source and build native packages for Linux, Windows and macOS.<br>
   <a href="https://github.com/dimkvin/pyencase/blob/main/README.en.md"><strong>English guide</strong></a> ·
   <a href="https://github.com/dimkvin/pyencase/blob/main/example_pyproject.toml">Пример конфигурации / Example</a> ·
+  <a href="https://github.com/dimkvin/pyencase/blob/main/CHANGELOG.md">Что нового / Changelog</a> ·
   <a href="https://github.com/dimkvin/pyencase/issues">Обратная связь / Issues</a>
 </p>
 <p align="center">

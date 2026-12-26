@@ -30,6 +30,18 @@ def _package_name():
     parent = os.path.dirname(folder)
     name = os.path.basename(folder)
 
+    if "." in name:
+        # У распакованного sdist имя вроде pyencase-0.3.0. Точки в нём
+        # не обозначают вложенные пакеты. Загружаем именно этот каталог.
+        import importlib.util
+
+        alias = "_pyencase_source"
+        spec = importlib.util.spec_from_file_location(alias, os.path.join(folder, "__init__.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[alias] = module
+        spec.loader.exec_module(module)
+        return alias
+
     if os.path.basename(parent) == "tools":
         # подключён сабмодулем внутри проекта: <корень>/tools/pyencase -> tools.pyencase
         sys.path.insert(0, os.path.dirname(parent))

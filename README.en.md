@@ -4,6 +4,7 @@
   <strong>From a fresh checkout to a native installer</strong><br>
   <a href="README.md">Русская версия</a> ·
   <a href="example_pyproject.toml">Configuration example</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/dimkvin/pyencase/issues">Issues</a>
 </p>
 <p align="center">

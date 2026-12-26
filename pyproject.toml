@@ -1,11 +1,23 @@
 [project]
 name = "pyencase"
-version = "0.2.0"
-description = "Запуск Python-проектов и сборка приложений / Run Python projects and build native packages"
+version = "0.3.0"
+description = "Запуск, сборка и публикация Python-проектов / Run, build and publish Python projects with uv"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
+keywords = ["uv", "nuitka", "pyinstaller", "packaging", "tui", "pypi"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: Russian",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: System :: Software Distribution",
+]
 authors = [
     { name = "Дмитрий (Dimkvin)", email = "dimkvin@ya.ru" },
 ]
@@ -30,6 +42,9 @@ nogit = [
 Repository = "https://github.com/dimkvin/pyencase"
 Issues = "https://github.com/dimkvin/pyencase/issues"
 Documentation = "https://github.com/dimkvin/pyencase/blob/main/README.en.md"
+Changelog = "https://github.com/dimkvin/pyencase/blob/main/CHANGELOG.md"
+Security = "https://github.com/dimkvin/pyencase/security/policy"
+Funding = "https://web.tribute.tg/d/X1v"
 Author = "https://t.me/Dimkvin"
 
 [project.scripts]
@@ -41,6 +56,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["pyencase"]
+# Документация и тесты из MANIFEST.in нужны только в архиве исходников.
+include-package-data = false
 # сам пакет живёт прямо в корне этого репозитория (__init__.py/__main__.py тут же,
 # без src/pyencase/ обёртки) - иначе внутреннее "python -m tools.pyencase" внутри
 # проектов, где он подключён сабмодулем, перестало бы работать
