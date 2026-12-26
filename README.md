@@ -7,6 +7,9 @@
   <a href="https://github.com/dimkvin/pyencase/blob/main/example_pyproject.toml">Пример конфигурации / Example</a> ·
   <a href="https://github.com/dimkvin/pyencase/issues">Обратная связь / Issues</a>
 </p>
+<p align="center">
+  <a href="https://web.tribute.tg/d/X1v"><img src="https://raw.githubusercontent.com/dimkvin/pyencase/main/docs/coffee.svg" width="196" alt="Угостить Дмитрия кофе · Поддержать через Tribute"></a>
+</p>
 
 Клонировал проект, а в нём нет окружения, зависимостей и сгенерированных форм Qt? Из каталога с `pyproject.toml` выполни:
 

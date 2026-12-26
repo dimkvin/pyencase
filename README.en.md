@@ -6,6 +6,9 @@
   <a href="example_pyproject.toml">Configuration example</a> ·
   <a href="https://github.com/dimkvin/pyencase/issues">Issues</a>
 </p>
+<p align="center">
+  <a href="https://web.tribute.tg/d/X1v"><img src="docs/coffee.svg" width="196" alt="Buy Dmitry a coffee via Tribute"></a>
+</p>
 
 pyencase prepares Python environments, runs applications from source and builds native packages for Linux, Windows and macOS. It supports Qt resource generation, Nuitka, PyInstaller and multiple build targets. [DiskStream](https://github.com/dimkvin/DiskStream) is an example of a project using it.
 
