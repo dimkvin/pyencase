@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="pyencase · Nest">
   <rect x="4" y="4" width="248" height="248" rx="60" fill="#12172d"/>
-  <g fill="none" stroke-width="25" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke-width="19" stroke-linecap="round" stroke-linejoin="round">
     <path stroke="#71e6d4" d="M65 68 128 32 191 68"/>
     <path stroke="#ffba52" d="M65 68 128 32 191 68" transform="rotate(120 128 128)"/>
     <path stroke="#738aff" d="M65 68 128 32 191 68" transform="rotate(240 128 128)"/>
