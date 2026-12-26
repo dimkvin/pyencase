@@ -213,6 +213,8 @@ qt_translations = [
 # ---- нужна только команде installer (.deb на linux / Inno Setup .exe на windows) ----
 
 [tool.pyencase.installer]
+# Windows / Inno Setup: картинка слева на странице приветствия (BMP, 164:314).
+# wizard_image = "resources/wizard.bmp"
 vendor_data_dirs = [
     # список папок (относительно корня репозитория) с "заводскими" данными
     # (конфиги/темы/шрифты/etc), которые должны поехать READ-ONLY рядом с

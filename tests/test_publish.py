@@ -139,6 +139,12 @@ def test_terminal_navigation_and_token_isolation(release, monkeypatch):
         panel = Panel(release.root)
         panel.release = release
         async with panel.run_test(size=(80, 24)) as pilot:
+            await pilot.press("f1")
+            assert panel.screen.query_one("#signature").visible
+            await pilot.press("escape")
+            await pilot.press("f1")
+            await pilot.click("#close-about")
+            assert panel.screen is panel.screen_stack[0]
             pane = panel.query_one("#pane")
             title = panel.query_one("#title")
             normal = title.styles.background

@@ -10,6 +10,7 @@ from pathlib import Path
 import keyring
 from rich.markdown import Markdown
 from textual.app import App, ComposeResult
+from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Checkbox, Collapsible, Footer, Input, OptionList, Static
@@ -61,8 +62,41 @@ def system_store():
     return backend
 
 
+class About(ModalScreen):
+    BINDINGS = [("escape", "dismiss", "Закрыть")]
+    DEFAULT_CSS = """
+    About { align: center middle; }
+    About > VerticalScroll {
+        width: 36; height: auto; max-height: 100%; padding: 1 2;
+        background: #090e20; color: #dfeaff; border: round #65f4e3; align-horizontal: center;
+    }
+    About Static { width: 100%; text-align: center; }
+    About #signature { width: 16; text-align: left; color: #ffdc8a; margin: 1 7; }
+    """
+
+    def compose(self):
+        with VerticalScroll():
+            yield Static(f"pyencase {__version__}")
+            yield Static(
+                "        ▄▄\n"
+                "  ▄▄    ██    ▄\n"
+                "   ▀██▄ ██ ▄██\n"
+                " [#65f4e3]█▄[/]  ██ ████▀\n"
+                " [#65f4e3]█▀[/]  ██ ████▄\n"
+                "  ▄███▀ ██ ▀██\n"
+                "  ▀▀    ██    ▀\n"
+                "        ▀", id="signature")
+            yield Static("© 2026 dimkvin · MIT")
+            yield Button("Закрыть · Esc", id="close-about")
+
+    def on_button_pressed(self, event: Button.Pressed):
+        event.stop()
+        self.dismiss()
+
+
 class Panel(App):
     BINDINGS = [
+        ("f1", "about", "О программе"),
         ("f2", "home", "Панель"), ("f3", "publish", "Выпуск"), ("f4", "log", "Журнал"),
         ("f6", "change_theme", "Тема"), ("f8", "next", "Далее"), ("f10", "quit", "Выход"),
     ]
@@ -92,6 +126,7 @@ class Panel(App):
     #status.error { color: $text-error; }
     #actions { height: 3; background: $surface; align: right middle; }
     Button { min-width: 10; margin-right: 1; background: $panel; color: $text; }
+    #close-about { width: 16; margin: 1 7 0 7; }
     Button:focus, #primary:focus, #index:focus, #load:focus, #remember:focus,
     CollapsibleTitle:focus { background: $accent; color: auto; text-style: bold underline; }
     #primary { background: $primary; color: auto; }
@@ -158,7 +193,7 @@ class Panel(App):
             yield Button(id="secondary")
             yield Button(id="primary")
             yield Button("Далее →", id="next")
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_unmount(self):
         if self.theme != self.initial_theme:
@@ -197,6 +232,10 @@ class Panel(App):
         menu.clear_options().add_options([f"{i:02}  {name}" for i, name in enumerate(items, 1)])
         self.go(0)
         menu.focus()
+
+    def action_about(self):
+        if not self.busy and self.screen is self.screen_stack[0]:
+            self.push_screen(About())
 
     def action_home(self):
         self.show_mode(False)

@@ -67,7 +67,7 @@ pyencase publish
 
 For a local pyencase checkout use `uv run --managed-python --isolated --extra tui pyencase publish`. With a submodule in a uv workspace, `python3 -m tools.pyencase upgrade --sync-only` installs all extras. The dashboard runs existing commands. The wizard uses the current directory's `pyproject.toml` and requires static project name and version.
 
-The interface is in Russian. Use arrows and Enter to select a section and Tab to move focus. F2 opens the dashboard, F3 the wizard, F4 the log, F8 the next page and F10 exits. Changing pages never uploads files.
+The interface is in Russian. Use arrows and Enter to select a section and Tab to move focus. F1 opens About, F2 the dashboard, F3 the wizard, F4 the log, F8 the next page and F10 exits. Changing pages never uploads files.
 
 1. Check the name against the selected index. A missing entry does not guarantee availability.
 2. Review public metadata, email addresses and the local README preview.
@@ -183,3 +183,7 @@ Run `python -m pytest` from the pyencase repository. Git, GNU patch, PySide6 and
 Issues and pull requests are welcome in Russian or English. Include the OS, Python and uv versions, the command, expected behavior and a minimal project. Redact secrets from logs.
 
 pyencase is distributed under the [MIT License](LICENSE). Third-party dependencies and packaged applications retain their own licenses.
+
+<p align="center">
+  <a href="https://github.com/dimkvin"><img src="docs/dk.svg" width="48" alt="Author’s signature · DK (@dimkvin)"></a>
+</p>

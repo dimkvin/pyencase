@@ -80,7 +80,7 @@ pyencase publish   # сразу перейти к мастеру
 
 **Проверь каталог:** мастер выпускает Python-пакет из `pyproject.toml` текущей папки. Нужны статические `project.name` и `project.version`. Для первого знакомства выбери TestPyPI. Просто открыть мастер безопасно: это не отправляет пакет. Запускай сборку и установку только для доверенного кода.
 
-↑↓ и Enter выбирают раздел, Tab переключает элементы, пробел раскрывает архив или меняет флажок. F2 — панель, F3 — мастер, F4 — журнал, F8 — следующий экран, F10 — выход. Переход на следующий экран не выполняет действие за тебя.
+↑↓ и Enter выбирают раздел, Tab переключает элементы, пробел раскрывает архив или меняет флажок. F1 — о программе, F2 — панель, F3 — мастер, F4 — журнал, F8 — следующий экран, F10 — выход. Переход на следующий экран не выполняет действие за тебя.
 
 1. **Проект.** Проверь имя и версию. «Проверить имя» запрашивает публичный индекс. Даже если имени нет в поиске, оно может быть зарезервировано.
 2. **Метаданные.** Имя и почта автора, ссылки и README будут видны всем. Исправляй их в `pyproject.toml`, затем перезапусти мастер.
@@ -583,4 +583,6 @@ python -m tools.pyencase make_nuitka_onefile
 
 *Issues and pull requests are welcome in Russian or English. Redact secrets and include a minimal example. pyencase is [MIT licensed](https://github.com/dimkvin/pyencase/blob/main/LICENSE).*
 
-
+<p align="center">
+  <a href="https://github.com/dimkvin"><img src="https://raw.githubusercontent.com/dimkvin/pyencase/main/docs/dk.svg" width="48" alt="Подпись автора · DK (@dimkvin)"></a>
+</p>

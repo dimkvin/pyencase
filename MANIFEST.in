@@ -1,3 +1,3 @@
 include README.en.md CHANGELOG.md SECURITY.md example_pyproject.toml
-include docs/pyencase.svg docs/coffee.svg
+include docs/pyencase.svg docs/coffee.svg docs/dk.svg
 include tests/conftest.py

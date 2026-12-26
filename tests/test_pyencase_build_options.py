@@ -403,6 +403,14 @@ def test_inno_wizard_language_comes_from_the_config(conf, tmp_path, language, li
     assert line in iss_script(tmp_path).splitlines()
 
 
+def test_wizard_image_is_opt_in(conf, tmp_path):
+    assert "WizardImageFile=" not in iss_script(tmp_path)
+    conf["installer"]["wizard_image"] = "design/wizard image.bmp"
+    script = iss_script(tmp_path)
+    assert f"WizardImageFile={tmp_path / 'design/wizard image.bmp'}" in script.splitlines()
+    assert "DisableWelcomePage=no" in script.splitlines()
+
+
 def test_desktop_icon_task_speaks_the_wizard_language(conf, tmp_path):
     "стандартные сообщения Inno Setup, а не русский текст, зашитый в pyencase"
 

@@ -1105,6 +1105,11 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
     # бинарником - симметрично _copy_vendor_data() на стороне .deb выше
 
     changes_associations_line, registry_section = _file_association_iss(homename, stable_exe_name)
+    wizard_image = installer_conf.get("wizard_image")
+    wizard_lines = ""
+    if wizard_image:
+        image = _iss_text(str(Path(wizard_image).resolve()))
+        wizard_lines = f"WizardImageFile={image}\nDisableWelcomePage=no\n"
 
     return (
         "[Setup]\n" + app_id_line + f"AppName={display}\n"
@@ -1114,6 +1119,7 @@ def _iss_script(dist_dir: Path, output_dir: Path, versioned_exe_name: str, stabl
         f"OutputDir={output_dir.resolve()}\n"
         f"OutputBaseFilename={_windows_installer_basename()}\n"
         f"SetupIconFile={icon}\n"
+        f"{wizard_lines}"
         "Compression=lzma2\n"
         "SolidCompression=yes\n"
         "ArchitecturesInstallIn64BitMode=x64compatible\n"
